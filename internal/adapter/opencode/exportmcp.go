@@ -101,9 +101,15 @@ func (ex *exporter) server(it library.Item) {
 		ex.report(it, reason)
 		return
 	}
+	native, reason := adapter.ServerNative(it, tool)
+	if reason != "" {
+		ex.report(it, reason)
+		return
+	}
 	var lost []string
 	for _, key := range slices.Sorted(maps.Keys(existing.fields)) {
-		if !slices.Contains([]string{typeKey, commandKey, environmentKey, urlKey, headersKey}, key) && !rendered.keep(key, existing.fields[key]) {
+		_, carried := native[key]
+		if !carried && !slices.Contains([]string{typeKey, commandKey, environmentKey, urlKey, headersKey}, key) && !rendered.keep(key, existing.fields[key]) {
 			lost = append(lost, key)
 		}
 	}
@@ -111,7 +117,12 @@ func (ex *exporter) server(it library.Item) {
 		ex.report(it, fmt.Sprintf(reasonWouldDrop, it.Name, strings.Join(lost, ", ")))
 		return
 	}
-	content, err := marshal(rendered)
+	value, err := adapter.WithNativeFields(rendered, native)
+	if err != nil {
+		ex.report(it, err.Error())
+		return
+	}
+	content, err := marshal(value)
 	if err != nil {
 		ex.report(it, err.Error())
 		return

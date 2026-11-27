@@ -69,6 +69,11 @@ func ItemPath(dir string, it Item) (string, error) {
 	return l.mainPath(dir, slug), nil
 }
 
+func (it Item) WithFileName(slug string) Item {
+	it.slug = slug
+	return it
+}
+
 func storedSlug(it Item) string {
 	if it.slug != "" {
 		return it.slug

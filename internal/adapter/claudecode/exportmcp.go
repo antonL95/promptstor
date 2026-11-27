@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/antonL95/promptstor/internal/adapter"
 	"github.com/antonL95/promptstor/internal/library"
 	"github.com/antonL95/promptstor/internal/manifest"
 	"github.com/antonL95/promptstor/internal/plan"
@@ -35,7 +36,12 @@ func (ex *exporter) server(it library.Item) {
 		ex.report(it, reason)
 		return
 	}
-	content, err := marshal(rendered)
+	native, reason := adapter.ServerNative(it, tool)
+	if reason != "" {
+		ex.report(it, reason)
+		return
+	}
+	content, err := withNative(rendered, native)
 	if err != nil {
 		ex.report(it, err.Error())
 		return
@@ -48,6 +54,14 @@ func (ex *exporter) server(it library.Item) {
 		Mode:    fileMode,
 		Items:   []library.ID{it.ID},
 	})
+}
+
+func withNative(rendered serverJSON, native map[string]any) ([]byte, error) {
+	value, err := adapter.WithNativeFields(rendered, native)
+	if err != nil {
+		return nil, err
+	}
+	return marshal(value)
 }
 
 func renderServer(s library.MCPServer) (serverJSON, string) {

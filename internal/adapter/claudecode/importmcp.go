@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"strings"
 
 	"github.com/antonL95/promptstor/internal/adapter"
 	"github.com/antonL95/promptstor/internal/library"
@@ -73,7 +74,7 @@ func (im *importer) servers() error {
 }
 
 func (im *importer) server(path, name string, raw json.RawMessage) {
-	var fields map[string]json.RawMessage
+	var fields map[string]any
 	var server serverDoc
 	if err := json.Unmarshal(raw, &fields); err != nil {
 		im.note(path, "server %s: %v; not imported", name, err)
@@ -88,10 +89,10 @@ func (im *importer) server(path, name string, raw json.RawMessage) {
 		im.note(path, "server %s: %s; not imported", name, reason)
 		return
 	}
-	for _, field := range slices.Sorted(maps.Keys(fields)) {
-		if !slices.Contains(serverFields, field) {
-			im.note(path, "server %s: field %s not imported", name, field)
-		}
+	native, secret := adapter.NativeServerFields(fields, serverFields)
+	if len(secret) > 0 {
+		im.note(path, adapter.NoteServerSecret, name, strings.Join(secret, ", "))
+		return
 	}
 	scrubbed, notes := secrets.Scrub(library.MCPServer{
 		Transport: transport,
@@ -104,7 +105,7 @@ func (im *importer) server(path, name string, raw json.RawMessage) {
 	for _, note := range notes {
 		im.note(path, "server %s: secret scrubbed, %s", name, note)
 	}
-	im.out.Items = append(im.out.Items, library.Item{Kind: library.KindMCP, Name: name, Source: path, MCP: &scrubbed})
+	im.out.Items = append(im.out.Items, adapter.WithNative(library.Item{Kind: library.KindMCP, Name: name, Source: path, MCP: &scrubbed}, tool, native))
 }
 
 func transportOf(server serverDoc) (string, string) {

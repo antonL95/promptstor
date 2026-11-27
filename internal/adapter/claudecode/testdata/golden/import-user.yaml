@@ -147,6 +147,9 @@ items:
 - kind: mcp
   name: remote
   source: <home>/.claude.json
+  native:
+    claude-code:
+      headersHelper: example-helper
   mcp:
     transport: http
     command: ""
@@ -177,8 +180,6 @@ grants:
 notes:
 - path: <home>/.claude.json
   message: 'server docs: secret scrubbed, set TOKEN'
-- path: <home>/.claude.json
-  message: 'server remote: field headersHelper not imported'
 - path: <home>/.claude.json
   message: 'server remote: secret scrubbed, headers/Authorization'
 - path: <home>/.claude.json

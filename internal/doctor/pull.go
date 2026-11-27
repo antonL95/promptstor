@@ -26,7 +26,7 @@ func (d *doctor) pull(scopes []scopeImports, primary string, selected []string) 
 	for _, s := range scopes {
 		var picked []*candidate
 		for _, it := range s.byTool[primary].Items {
-			if !titleOnlyRule(it) && !covered(it, picked) {
+			if !perTool(it.Kind) && !titleOnlyRule(it) && !covered(it, picked) {
 				picked = append(picked, newCandidate(it, primary, s.target))
 			}
 		}
@@ -35,7 +35,7 @@ func (d *doctor) pull(scopes []scopeImports, primary string, selected []string) 
 				continue
 			}
 			for _, it := range s.byTool[tool].Items {
-				if titleOnlyRule(it) || covered(it, picked) {
+				if perTool(it.Kind) || titleOnlyRule(it) || covered(it, picked) {
 					continue
 				}
 				ok, err := d.p.Confirm(fmt.Sprintf(questionPull, it.Kind, it.Name, tool, primary), true)
@@ -47,7 +47,11 @@ func (d *doctor) pull(scopes []scopeImports, primary string, selected []string) 
 				}
 			}
 		}
-		all = append(all, picked...)
+		shared, err := d.pullPerTool(s, selected)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, append(picked, shared...)...)
 	}
 	return all, nil
 }

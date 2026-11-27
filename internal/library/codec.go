@@ -66,7 +66,7 @@ func (it Item) addKindFields(mapping *mappingBuilder) {
 		mapping.addList("deny_paths", p.DenyPaths)
 		mapping.addList("allow_mcp_servers", p.AllowMCPServers)
 	}
-	if len(it.Native) > 0 {
+	if len(it.Native) > 0 && it.MCP == nil {
 		mapping.add("native", it.Native)
 	}
 	if s := it.MCP; s != nil {
@@ -82,6 +82,9 @@ func (it Item) addKindFields(mapping *mappingBuilder) {
 		}
 		if s.Resolve {
 			mapping.add("resolve", true)
+		}
+		if len(it.Native) > 0 {
+			mapping.add("native", it.Native)
 		}
 	}
 }

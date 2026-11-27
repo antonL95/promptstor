@@ -2,6 +2,7 @@ package drift
 
 import (
 	"cmp"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
@@ -27,7 +28,7 @@ func CompareTools(imports map[string]adapter.Imported) []Finding {
 			findings = append(findings, unresolvedFinding(tool, u))
 		}
 		for _, it := range imported.Items {
-			if body := ruleBody(it); !titleOnly(body) {
+			if body := comparedContent(it); !titleOnly(body) {
 				all = addOccurrence(all, tool, it, body)
 			}
 		}
@@ -119,6 +120,24 @@ func unresolvedFinding(tool string, u adapter.Unresolved) Finding {
 		Path:   u.File,
 		Detail: fmt.Sprintf("line %s: %s", u.Line, u.Reason),
 	}
+}
+
+func comparedContent(it library.Item) string {
+	if it.Kind != library.KindMCP && it.Kind != library.KindHook {
+		return ruleBody(it)
+	}
+	natives := make([]any, 0, len(it.Native))
+	for _, tool := range slices.Sorted(maps.Keys(it.Native)) {
+		natives = append(natives, it.Native[tool])
+	}
+	encoded, err := json.Marshal(struct {
+		Server *library.MCPServer
+		Native []any
+	}{it.MCP, natives})
+	if err != nil {
+		return it.Name
+	}
+	return string(encoded)
 }
 
 func ruleBody(it library.Item) string {

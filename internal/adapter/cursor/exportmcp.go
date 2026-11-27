@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/antonL95/promptstor/internal/adapter"
 	"github.com/antonL95/promptstor/internal/library"
 	"github.com/antonL95/promptstor/internal/manifest"
 	"github.com/antonL95/promptstor/internal/plan"
@@ -55,11 +56,17 @@ func (ex *exporter) server(it library.Item, existing map[string]json.RawMessage)
 		ex.report(it, reason)
 		return
 	}
+	native, reason := adapter.ServerNative(it, tool)
+	if reason != "" {
+		ex.report(it, reason)
+		return
+	}
 	current := rawObject(existing[it.Name])
 	stdio := rendered.Command != ""
 	var lost []string
 	for _, field := range slices.Sorted(maps.Keys(current)) {
-		if !slices.Contains(renderedFields, field) && (field != envFileField || !stdio) {
+		_, carried := native[field]
+		if !carried && !slices.Contains(renderedFields, field) && (field != envFileField || !stdio) {
 			lost = append(lost, field)
 		}
 	}
@@ -78,7 +85,12 @@ func (ex *exporter) server(it library.Item, existing map[string]json.RawMessage)
 	case typed && !local:
 		rendered.Type = current[typeField]
 	}
-	content, err := marshal(rendered)
+	value, err := adapter.WithNativeFields(rendered, native)
+	if err != nil {
+		ex.report(it, err.Error())
+		return
+	}
+	content, err := marshal(value)
 	if err != nil {
 		ex.report(it, err.Error())
 		return

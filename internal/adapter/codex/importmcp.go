@@ -5,7 +5,9 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"strings"
 
+	"github.com/antonL95/promptstor/internal/adapter"
 	"github.com/antonL95/promptstor/internal/library"
 	"github.com/antonL95/promptstor/internal/secrets"
 )
@@ -72,16 +74,16 @@ func (im *importer) server(path, name string, fields map[string]any) {
 		im.note(path, "server %s: %v; not imported", name, err)
 		return
 	}
-	for _, field := range slices.Sorted(maps.Keys(fields)) {
-		if !slices.Contains(serverFields, field) {
-			im.note(path, "server %s: field %s not imported", name, field)
-		}
+	native, secret := adapter.NativeServerFields(fields, serverFields)
+	if len(secret) > 0 {
+		im.note(path, adapter.NoteServerSecret, name, strings.Join(secret, ", "))
+		return
 	}
 	scrubbed, notes := secrets.Scrub(server)
 	for _, note := range notes {
 		im.note(path, "server %s: secret scrubbed, %s", name, note)
 	}
-	im.out.Items = append(im.out.Items, library.Item{Kind: library.KindMCP, Name: name, Source: path, MCP: &scrubbed})
+	im.out.Items = append(im.out.Items, adapter.WithNative(library.Item{Kind: library.KindMCP, Name: name, Source: path, MCP: &scrubbed}, tool, native))
 }
 
 func libraryServer(doc serverDoc) (library.MCPServer, error) {

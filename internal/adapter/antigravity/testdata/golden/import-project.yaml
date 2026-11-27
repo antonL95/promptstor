@@ -47,6 +47,9 @@ items:
 - kind: mcp
   name: project-docs
   source: <project>/.agents/mcp_config.json
+  native:
+    antigravity:
+      cwd: /work/example
   mcp:
     transport: stdio
     command: example-project-docs
@@ -58,7 +61,5 @@ items:
 notes:
 - path: <project>/.agents/hooks.json
   message: project hooks are not managed; not imported
-- path: <project>/.agents/mcp_config.json
-  message: 'server project-docs: field cwd not imported'
 - path: <project>/.agents/workflows
   message: deprecated workflows; not imported

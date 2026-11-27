@@ -1,0 +1,27 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(ls:*)",
+      "Bash(grep:*)",
+      "Read(~/Developer/**)",
+      "WebFetch(domain:docs.example.com)",
+      "mcp__docs"
+    ],
+    "deny": [
+      "Bash(security:*)",
+      "Read(~/Library/Keychains/**)",
+      "Edit(~/Library/Keychains/**)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [{ "type": "command", "command": "/opt/example/hooks/check.sh" }]
+      }
+    ]
+  }
+}

@@ -250,6 +250,36 @@ func TestCompareSameSourceFileIsNotDrift(t *testing.T) {
 	}
 }
 
+func TestCompareToolsComparesMCPServersAndHooks(t *testing.T) {
+	server := func(command, source string) library.Item {
+		return library.Item{Kind: library.KindMCP, Name: "docs", Source: source, MCP: &library.MCPServer{Transport: "stdio", Command: command}}
+	}
+	imports := map[string]adapter.Imported{
+		adapter.ClaudeCode: {Items: []library.Item{
+			server("example-docs", "/fixture/home/.claude.json"),
+			{Kind: library.KindHook, Name: "PreToolUse Bash", Source: "/fixture/home/.claude/settings.json", Native: map[string]any{adapter.ClaudeCode: map[string]any{"event": "PreToolUse"}}},
+		}},
+		adapter.Codex: {Items: []library.Item{
+			server("other-docs", "/fixture/home/.codex/config.toml"),
+			{Kind: library.KindMCP, Name: "tracker", Source: "/fixture/home/.codex/config.toml", MCP: &library.MCPServer{Transport: "stdio", Command: "example-tracker"}},
+		}},
+	}
+
+	findings := drift.CompareTools(imports)
+
+	differs := ofKind(findings, drift.KindDiffers)
+	if len(differs) != 1 || differs[0].Name != "docs" || differs[0].Tool != adapter.Codex {
+		t.Errorf("want docs to differ in codex:\n%s", dump(findings))
+	}
+	only := map[string]string{}
+	for _, f := range ofKind(findings, drift.KindOnlyIn) {
+		only[f.Name] = f.Tool
+	}
+	if only["tracker"] != adapter.Codex || only["PreToolUse Bash"] != adapter.ClaudeCode {
+		t.Errorf("want tracker only in codex and the hook only in claude-code:\n%s", dump(findings))
+	}
+}
+
 func TestCompareOnlyIn(t *testing.T) {
 	imports := map[string]adapter.Imported{
 		adapter.ClaudeCode: {Items: []library.Item{

@@ -117,7 +117,7 @@ func kindKeys(kind Kind) []string {
 	case KindHook:
 		return []string{"native"}
 	case KindMCP:
-		return []string{"transport", "command", "args", "url", "env", "headers", "resolve"}
+		return []string{"transport", "command", "args", "url", "env", "headers", "resolve", "native"}
 	default:
 		return nil
 	}

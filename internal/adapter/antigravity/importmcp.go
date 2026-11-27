@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"maps"
 	"slices"
+	"strings"
 
+	"github.com/antonL95/promptstor/internal/adapter"
 	"github.com/antonL95/promptstor/internal/library"
 	"github.com/antonL95/promptstor/internal/secrets"
 )
@@ -64,17 +66,29 @@ func (im *importer) server(path, name string, raw json.RawMessage) {
 		im.note(path, noteServerTarget, name)
 		return
 	}
+	extra := map[string]any{}
 	for _, field := range slices.Sorted(maps.Keys(fields)) {
 		defaulted := field == disabledField && string(fields[field]) == "false"
-		if !defaulted && !slices.Contains(carried, field) {
-			im.note(path, noteServerField, name, field)
+		if defaulted || slices.Contains(carried, field) {
+			continue
 		}
+		var value any
+		if json.Unmarshal(fields[field], &value) != nil {
+			im.note(path, noteServerField, name, field)
+			continue
+		}
+		extra[field] = value
+	}
+	native, secret := adapter.NativeServerFields(extra, nil)
+	if len(secret) > 0 {
+		im.note(path, adapter.NoteServerSecret, name, strings.Join(secret, ", "))
+		return
 	}
 	scrubbed, notes := secrets.Scrub(server)
 	for _, note := range notes {
 		im.note(path, noteServerSecret, name, note)
 	}
-	im.out.Items = append(im.out.Items, library.Item{Kind: library.KindMCP, Name: name, Source: path, MCP: &scrubbed})
+	im.out.Items = append(im.out.Items, adapter.WithNative(library.Item{Kind: library.KindMCP, Name: name, Source: path, MCP: &scrubbed}, tool, native))
 }
 
 func values(plain map[string]string) map[string]library.Value {

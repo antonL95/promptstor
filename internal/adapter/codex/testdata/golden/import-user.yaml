@@ -105,6 +105,10 @@ items:
 - kind: mcp
   name: tracker
   source: <home>/.codex/config.toml
+  native:
+    codex:
+      cwd: /workspace/tools
+      startup_timeout_sec: 20
   mcp:
     transport: stdio
     command: example-tracker
@@ -161,10 +165,6 @@ notes:
   message: 'server keyed: secret scrubbed, headers/Authorization'
 - path: <home>/.codex/config.toml
   message: server parked is disabled; not imported
-- path: <home>/.codex/config.toml
-  message: 'server tracker: field cwd not imported'
-- path: <home>/.codex/config.toml
-  message: 'server tracker: field startup_timeout_sec not imported'
 - path: <home>/.codex/prompts/triage.md
   message: no longer loaded by Codex
 - path: <home>/.codex/rules/team.rules

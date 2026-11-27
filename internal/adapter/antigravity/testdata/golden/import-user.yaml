@@ -116,6 +116,9 @@ items:
 - kind: mcp
   name: docs
   source: <home>/.gemini/config/mcp_config.json
+  native:
+    antigravity:
+      timeoutSeconds: 600
   mcp:
     transport: stdio
     command: example-docs
@@ -144,17 +147,6 @@ items:
       Authorization:
         literal: ""
         ref: needs-setup:Authorization
-    resolve: false
-- kind: mcp
-  name: signed
-  source: <home>/.gemini/config/mcp_config.json
-  mcp:
-    transport: http
-    command: ""
-    url: https://signed.example.com/mcp
-    args: []
-    env: {}
-    headers: {}
     resolve: false
 foreign:
 - path: <home>/.gemini/antigravity/builtin
@@ -193,8 +185,6 @@ notes:
 - path: <home>/.gemini/config/global_workflows
   message: deprecated workflows; not imported
 - path: <home>/.gemini/config/mcp_config.json
-  message: 'server docs: field timeoutSeconds not imported'
-- path: <home>/.gemini/config/mcp_config.json
   message: 'server docs: secret scrubbed, env/DOCS_TOKEN'
 - path: <home>/.gemini/config/mcp_config.json
   message: 'server off: disabled; not imported'
@@ -203,7 +193,7 @@ notes:
 - path: <home>/.gemini/config/mcp_config.json
   message: 'server remote: secret scrubbed, headers/Authorization'
 - path: <home>/.gemini/config/mcp_config.json
-  message: 'server signed: field oauth not imported'
+  message: 'server signed: field oauth holds a literal secret; not imported'
 - path: <home>/.gemini/config/plugins
   message: plugins may duplicate items PromptStor manages and may hold literal secrets; not read
 - path: <home>/.gemini/config/rules/audit.md

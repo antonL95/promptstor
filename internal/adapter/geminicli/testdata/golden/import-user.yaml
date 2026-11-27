@@ -81,6 +81,10 @@ items:
 - kind: mcp
   name: docs
   source: <home>/.gemini/settings.json
+  native:
+    gemini-cli:
+      timeout: 5000
+      trust: true
   mcp:
     transport: stdio
     command: example-docs
@@ -173,10 +177,6 @@ notes:
   message: policy file PromptStor does not manage; not imported
 - path: <home>/.gemini/settings.json
   message: tools.exclude is deprecated; not imported
-- path: <home>/.gemini/settings.json
-  message: 'server docs: field timeout not imported'
-- path: <home>/.gemini/settings.json
-  message: 'server docs: field trust not imported'
 - path: <home>/.gemini/settings.json
   message: 'server docs: secret scrubbed, env/API_KEY'
 - path: <home>/.gemini/settings.json

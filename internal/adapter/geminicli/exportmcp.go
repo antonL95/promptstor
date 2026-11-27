@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/antonL95/promptstor/internal/adapter"
 	"github.com/antonL95/promptstor/internal/library"
 	"github.com/antonL95/promptstor/internal/manifest"
 	"github.com/antonL95/promptstor/internal/plan"
@@ -34,17 +35,21 @@ func (ex *exporter) server(it library.Item) {
 		ex.report(it, reason)
 		return
 	}
-	var extra []string
-	for _, field := range slices.Sorted(maps.Keys(object(object(ex.existing, serversKey), it.Name))) {
-		if !slices.Contains(serverFields, field) {
-			extra = append(extra, field)
-		}
+	native, reason := adapter.ServerNative(it, tool)
+	if reason != "" {
+		ex.report(it, reason)
+		return
 	}
-	if len(extra) > 0 {
+	if extra := adapter.ExistingExtras(object(object(ex.existing, serversKey), it.Name), serverFields, native); len(extra) > 0 {
 		ex.report(it, fmt.Sprintf(reasonWouldDrop, it.Name, strings.Join(extra, ", ")))
 		return
 	}
-	content, err := marshal(rendered)
+	value, err := adapter.WithNativeFields(rendered, native)
+	if err != nil {
+		ex.report(it, err.Error())
+		return
+	}
+	content, err := marshal(value)
 	if err != nil {
 		ex.report(it, err.Error())
 		return

@@ -537,6 +537,32 @@ func TestWriteItemKeepsTheLoadedFileName(t *testing.T) {
 	}
 }
 
+func TestMCPServerKeepsNativeFieldsUnderAToolFileName(t *testing.T) {
+	dir := t.TempDir()
+	server := Item{
+		ID:      "ps_00000000000000000000000002",
+		Kind:    KindMCP,
+		Name:    "docs",
+		Targets: Targets{Include: []string{"claude-code"}},
+		MCP:     &MCPServer{Transport: "http", URL: "https://docs.example.com/mcp"},
+		Native:  map[string]any{"claude-code": map[string]any{"headersHelper": "/opt/example/bin/headers"}},
+	}.WithFileName("docs.claude-code")
+
+	path := write(t, dir, server)
+
+	if path != filepath.Join(dir, "mcp", "docs.claude-code.yaml") {
+		t.Errorf("path = %s", path)
+	}
+	got := load(t, dir)
+	if len(got) != 1 || got[0].Name != "docs" || got[0].ID != server.ID {
+		t.Fatalf("items = %+v", got)
+	}
+	native, _ := got[0].Native["claude-code"].(map[string]any)
+	if native["headersHelper"] != "/opt/example/bin/headers" || got[0].MCP.URL != server.MCP.URL {
+		t.Errorf("reloaded server = %+v native %v", got[0].MCP, got[0].Native)
+	}
+}
+
 func TestDeleteItemRemovesEveryFile(t *testing.T) {
 	dir := t.TempDir()
 	for _, item := range load(t, fixture) {

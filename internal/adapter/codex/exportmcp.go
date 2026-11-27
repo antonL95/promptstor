@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/antonL95/promptstor/internal/adapter"
 	"github.com/antonL95/promptstor/internal/library"
 	"github.com/antonL95/promptstor/internal/manifest"
 	"github.com/antonL95/promptstor/internal/plan"
@@ -71,7 +72,12 @@ func (ex *exporter) server(it library.Item, existing map[string]any) {
 		ex.report(it, err.Error())
 		return
 	}
-	if extra := unknownSettings(existing); len(extra) > 0 {
+	native, reason := adapter.ServerNative(it, tool)
+	if reason != "" {
+		ex.report(it, reason)
+		return
+	}
+	if extra := unknownSettings(existing, native); len(extra) > 0 {
 		ex.report(it, fmt.Sprintf(reasonWouldDrop, it.Name, strings.Join(extra, ", ")))
 		return
 	}
@@ -80,7 +86,11 @@ func (ex *exporter) server(it library.Item, existing map[string]any) {
 		enabled = &value
 	}
 	table := serversKey + "." + tomlKey(it.Name)
-	content := server.render(table, enabled)
+	content, err := server.render(table, enabled, native)
+	if err != nil {
+		ex.report(it, err.Error())
+		return
+	}
 	if !utf8.Valid(content) {
 		ex.report(it, reasonText)
 		return
@@ -95,10 +105,10 @@ func (ex *exporter) server(it library.Item, existing map[string]any) {
 	})
 }
 
-func unknownSettings(existing map[string]any) []string {
+func unknownSettings(existing, native map[string]any) []string {
 	var extra []string
 	for _, key := range slices.Sorted(maps.Keys(existing)) {
-		if !slices.Contains(serverFields, key) {
+		if _, carried := native[key]; !carried && !slices.Contains(serverFields, key) {
 			extra = append(extra, key)
 		}
 	}
@@ -196,7 +206,7 @@ func (n *nativeServer) mapHeaders(values map[string]library.Value) error {
 	return nil
 }
 
-func (n nativeServer) render(table string, enabled *bool) []byte {
+func (n nativeServer) render(table string, enabled *bool, native map[string]any) ([]byte, error) {
 	var block strings.Builder
 	block.WriteString("[" + table + "]")
 	line := func(key, value string) { block.WriteString("\n" + key + " = " + value) }
@@ -223,8 +233,18 @@ func (n nativeServer) render(table string, enabled *bool) []byte {
 	text(fieldBearer, n.bearer)
 	inline(fieldHeaders, n.headers)
 	inline(fieldEnvHeaders, n.envHeaders)
+	for _, key := range slices.Sorted(maps.Keys(native)) {
+		if slices.Contains(serverFields, key) {
+			continue
+		}
+		value, err := tomlValue(native[key])
+		if err != nil {
+			return nil, fmt.Errorf("native field %s: %w", key, err)
+		}
+		line(tomlKey(key), value)
+	}
 	if enabled != nil {
 		line(fieldEnabled, strconv.FormatBool(*enabled))
 	}
-	return []byte(block.String())
+	return []byte(block.String()), nil
 }

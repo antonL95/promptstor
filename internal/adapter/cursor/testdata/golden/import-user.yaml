@@ -70,19 +70,11 @@ items:
         ref: env:TEAM
     resolve: false
 - kind: mcp
-  name: signed
-  source: <home>/.cursor/mcp.json
-  mcp:
-    transport: http
-    command: ""
-    url: https://signed.example.com/mcp
-    args: []
-    env: {}
-    headers: {}
-    resolve: false
-- kind: mcp
   name: tracker
   source: <home>/.cursor/mcp.json
+  native:
+    cursor:
+      envFile: .env.tracker
   mcp:
     transport: stdio
     command: example-tracker
@@ -126,9 +118,7 @@ notes:
 - path: <home>/.cursor/mcp.json
   message: 'server local: uses ${workspaceFolder}, which PromptStor cannot carry; not imported'
 - path: <home>/.cursor/mcp.json
-  message: 'server signed: field auth not imported'
-- path: <home>/.cursor/mcp.json
-  message: 'server tracker: field envFile not imported'
+  message: 'server signed: field auth holds a literal secret; not imported'
 - path: <home>/.cursor/mcp.json
   message: 'server tracker: secret scrubbed, env/TRACKER_TOKEN'
 - path: <home>/.cursor/permissions.json
