@@ -162,6 +162,9 @@ func (d *doctor) planAndApply(s *firstRunState, cfg config.Config) (int, error) 
 	if err != nil {
 		return 0, err
 	}
+	if synced, err = d.converge(cfg, synced); err != nil {
+		return 0, err
+	}
 	cfg.FirstRunSnapshot = s.snapshot
 	if err := cfg.Save(e.Env.ConfigFile()); err != nil {
 		return 0, err
@@ -171,6 +174,27 @@ func (d *doctor) planAndApply(s *firstRunState, cfg config.Config) (int, error) 
 		d.w.printf("Note: %s.\n", noteCodexHooks)
 	}
 	return 0, nil
+}
+
+func (d *doctor) converge(cfg config.Config, synced engine.Plan) (engine.Plan, error) {
+	e, err := d.engineFor(cfg)
+	if err != nil {
+		return synced, err
+	}
+	p, err := e.Plan(d.opt.Project, plan.Options{})
+	if err != nil || !slices.ContainsFunc(p.Changes, writes) {
+		return synced, err
+	}
+	again, err := d.sync(e)
+	if err != nil {
+		return synced, err
+	}
+	synced.Changes = append(synced.Changes, again.Changes...)
+	return synced, nil
+}
+
+func writes(c plan.FileChange) bool {
+	return c.Blocked == "" && (c.Op != plan.OpNoop || len(c.Removed) > 0)
 }
 
 func (d *doctor) sync(e engine.Engine) (engine.Plan, error) {

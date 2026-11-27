@@ -45,7 +45,7 @@ func Kinds() []FindingKind {
 	}
 }
 
-func (k FindingKind) blocksClean() bool {
+func (k FindingKind) BlocksClean() bool {
 	switch k {
 	case KindDiffers, KindMissing, KindPending, KindHandEdit, KindAckRequired, KindSharedConflict:
 		return true
@@ -70,13 +70,13 @@ type Report struct {
 }
 
 func (r Report) Clean() bool {
-	return !slices.ContainsFunc(r.Findings, func(f Finding) bool { return f.Kind.blocksClean() })
+	return !slices.ContainsFunc(r.Findings, func(f Finding) bool { return f.Kind.BlocksClean() })
 }
 
 func (r Report) DriftCount() int {
 	count := 0
 	for _, f := range sorted(r.Findings) {
-		if f.Kind.blocksClean() {
+		if f.Kind.BlocksClean() {
 			count++
 		}
 	}

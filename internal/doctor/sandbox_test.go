@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/antonL95/promptstor/internal/doctor"
 	"github.com/antonL95/promptstor/internal/drift"
 	"github.com/antonL95/promptstor/internal/library"
 	"github.com/antonL95/promptstor/internal/paths"
@@ -169,6 +170,21 @@ func TestSandboxFirstRunAsksToShareADeny(t *testing.T) {
 				t.Errorf("an unshared deny targets %s", got)
 			}
 		}
+	}
+}
+
+func TestSandboxFirstRunConverges(t *testing.T) {
+	env := sandboxHome(t)
+	first, _ := firstRun(t, env)
+	for _, f := range checkReport(t, env).Findings {
+		if f.Kind != drift.KindAckRequired && f.Kind.BlocksClean() {
+			t.Errorf("after the first run: %s %s %s %s", f.Kind, f.Tool, f.Name, f.Detail)
+		}
+	}
+	run(t, env, &script{answers: []answer{{acknowledge, "yes"}, {syncNow, "yes"}}}, doctor.Options{})
+	out, code := run(t, env, &script{}, doctor.Options{Check: true})
+	if code != 0 {
+		t.Errorf("doctor --check after acknowledging exits %d:\n%s\n--- first run\n%s", code, out, first)
 	}
 }
 
