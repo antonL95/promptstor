@@ -153,15 +153,6 @@ foreign:
 - path: <home>/.gemini/tmp
   owner: gemini-cli runtime
   reason: runtime state; Gemini CLI rewrites it
-grants:
-- tool: gemini-cli
-  path: <home>/.gemini/settings.json
-  key: /mcp/allowed@=docs
-  value: docs
-- tool: gemini-cli
-  path: <home>/.gemini/settings.json
-  key: /tools/allowed@=run_shell_command(make test)
-  value: run_shell_command(make test)
 notes:
 - path: <home>/.gemini/agents/distant.md
   message: remote agent; not imported

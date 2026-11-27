@@ -19,10 +19,11 @@ const (
 )
 
 type exporter struct {
-	t           adapter.Target
-	l           layout
-	units       []plan.Unit
-	unsupported []adapter.Unsupported
+	t             adapter.Target
+	l             layout
+	units         []plan.Unit
+	unsupported   []adapter.Unsupported
+	existingRules map[string][]string
 }
 
 func (Adapter) Export(t adapter.Target, items []library.Item) ([]plan.Unit, []adapter.Unsupported, error) {

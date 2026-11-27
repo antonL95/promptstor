@@ -24,16 +24,16 @@ func (c checker) imports() ([]Finding, error) {
 			if err != nil {
 				return nil, fmt.Errorf("import %s for %s scope: %w", tool, t.Scope, err)
 			}
-			findings = append(findings, c.importFindings(tool, imported)...)
+			findings = append(findings, c.importFindings(tool, targetRoot(t), imported)...)
 		}
 	}
 	return findings, nil
 }
 
-func (c checker) importFindings(tool string, imported adapter.Imported) []Finding {
+func (c checker) importFindings(tool, root string, imported adapter.Imported) []Finding {
 	var findings []Finding
 	for _, g := range imported.Grants {
-		if c.written(g.Path, g.Key) {
+		if c.written(g.Path, g.Key) || c.writtenAt(root, cmp.Or(g.Tool, tool), g.Key) {
 			continue
 		}
 		findings = append(findings, Finding{Kind: KindRuntimeGrant, Tool: cmp.Or(g.Tool, tool), Name: g.Value, Path: g.Path, Detail: g.Key})
@@ -52,6 +52,12 @@ func (c checker) importFindings(tool string, imported adapter.Imported) []Findin
 		findings = append(findings, unresolvedFinding(tool, u))
 	}
 	return findings
+}
+
+func (c checker) writtenAt(root, tool, key string) bool {
+	return slices.ContainsFunc(c.manifest.Entries, func(e manifest.Entry) bool {
+		return e.Root == root && e.Key == key && slices.Contains(e.Tools(), tool)
+	})
 }
 
 func (c checker) written(path, key string) bool {

@@ -143,15 +143,6 @@ foreign:
 - path: <home>/.config/opencode/plugins
   owner: opencode plugins
   reason: JavaScript plugins; not managed by PromptStor
-grants:
-- tool: opencode
-  path: <home>/.config/opencode/opencode.json
-  key: /permission/bash/git log *
-  value: shell git log *
-- tool: opencode
-  path: <home>/.config/opencode/opencode.json
-  key: /permissions@#34b3d5019514ab82a073795dc3da405ef6c31ad032b7099bafb713aaa5efe740
-  value: shell git status *
 notes:
 - path: <home>/.config/opencode/agent/planner.md
   message: field temperature not imported

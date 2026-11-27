@@ -62,8 +62,7 @@ func (im *importer) settings() error {
 	if err != nil || !found {
 		return err
 	}
-	im.grants(im.l.settings, allowList, doc.Permissions[allowList])
-	if perm, ok := permissionItem(doc.Permissions[denyList], doc.Permissions[askList]); ok {
+	if perm, ok := permissionItem(doc.Permissions[denyList], doc.Permissions[askList], doc.Permissions[allowList]); ok {
 		perm.Source = im.l.settings
 		im.out.Items = append(im.out.Items, perm)
 	}
@@ -97,7 +96,7 @@ func (im *importer) grants(path, list string, entries []string) {
 	}
 }
 
-func permissionItem(deny, ask []string) (library.Item, bool) {
+func permissionItem(deny, ask, allow []string) (library.Item, bool) {
 	portable := &library.PortablePermission{}
 	var rest []any
 	for _, rule := range deny {
@@ -120,6 +119,9 @@ func permissionItem(deny, ask []string) (library.Item, bool) {
 	}
 	if len(ask) > 0 {
 		native[askList] = anyList(ask)
+	}
+	if len(allow) > 0 {
+		native[allowList] = anyList(allow)
 	}
 	it := library.Item{Kind: library.KindPermission, Name: permissionName, Portable: portable}
 	if len(native) > 0 {

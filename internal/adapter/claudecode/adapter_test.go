@@ -363,13 +363,36 @@ func TestImportRuntimeGrantsFromSettingsLocal(t *testing.T) {
 		t.Errorf("project permission %+v", perm.Portable)
 	}
 	user := target(t, "basic", adapter.ScopeUser, adapter.ClaudeCode)
-	settings := filepath.Join(user.Env.Home, ".claude", "settings.json")
-	wantUser := []adapter.Grant{
-		{Tool: adapter.ClaudeCode, Path: settings, Key: "/permissions/allow@=Bash(make test *)", Value: "Bash(make test *)"},
-		{Tool: adapter.ClaudeCode, Path: settings, Key: "/permissions/allow@=mcp__docs", Value: "mcp__docs"},
+	userImport := importFrom(t, user)
+	if len(userImport.Grants) != 0 {
+		t.Errorf("allow rules in settings.json reported as grants: %+v", userImport.Grants)
 	}
-	if got := importFrom(t, user).Grants; !reflect.DeepEqual(got, wantUser) {
-		t.Errorf("user grants %+v", got)
+	native, _ := find(t, userImport.Items, library.KindPermission, "Claude Code permissions").Native[adapter.ClaudeCode].(map[string]any)
+	if allow := native["allow"]; !reflect.DeepEqual(allow, []any{"Bash(make test *)", "mcp__docs"}) {
+		t.Errorf("user allow rules %v, want them in the native permission item", allow)
+	}
+}
+
+func TestExportAdoptsAnEquivalentDenyRule(t *testing.T) {
+	tg := target(t, "basic", adapter.ScopeUser, adapter.ClaudeCode)
+	settings := filepath.Join(tg.Env.Home, ".claude", "settings.json")
+	if err := os.WriteFile(settings, []byte(`{"permissions": {"deny": ["Bash(security:*)"]}}`+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	it := library.Item{ID: "ps_00000000000000000000000PERM", Kind: library.KindPermission, Name: "denies", Portable: &library.PortablePermission{DenyCommands: []string{"security", "curl"}}}
+
+	units, _, err := claudecode.Adapter{}.Export(tg, []library.Item{it})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var keys []string
+	for _, u := range units {
+		keys = append(keys, u.Key)
+	}
+	want := []string{"/permissions/deny@=Bash(curl *)", "/permissions/deny@=Bash(security:*)"}
+	if !reflect.DeepEqual(keys, want) {
+		t.Errorf("keys %v, want %v", keys, want)
 	}
 }
 

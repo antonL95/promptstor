@@ -632,18 +632,33 @@ func TestAcknowledgedReportedEveryTime(t *testing.T) {
 
 func TestCheckRuntimeGrantsExcludeWrittenEntries(t *testing.T) {
 	env := home(t)
-	addPermission(t, env, "allow_mcp_servers:\n  - example-docs\n")
+	root := t.TempDir()
+	local := filepath.Join(root, ".claude", "settings.local.json")
+	writeFile(t, local, `{"permissions": {"allow": ["mcp__example-docs", "Bash(make lint)"]}}`+"\n")
+	writeFile(t, filepath.Join(root, ".promptstor", "permissions", "docs.yaml"), "promptstor:\n  id: "+string(permissionID)+"\nallow_mcp_servers:\n  - example-docs\n")
 	e := newEngine(env, adapter.ClaudeCode)
-	mustSync(t, e, "")
-	if !strings.Contains(readFile(t, at(env, ".claude/settings.json")), "mcp__example-docs") {
+	mustSync(t, e, root)
+	if !strings.Contains(readFile(t, filepath.Join(root, ".claude", "settings.json")), "mcp__example-docs") {
 		t.Fatal("sync did not write the allow rule")
 	}
 
-	r := mustCheck(t, e, "")
+	r := mustCheck(t, e, root)
 
 	grants := ofKind(r.Findings, drift.KindRuntimeGrant)
-	if len(grants) != 1 || grants[0].Name != "Bash(git status)" || grants[0].Tool != adapter.ClaudeCode || grants[0].Path != at(env, ".claude/settings.json") {
+	if len(grants) != 1 || grants[0].Name != "Bash(make lint)" || grants[0].Tool != adapter.ClaudeCode || grants[0].Path != local {
 		t.Errorf("runtime grants:\n%s", dump(r.Findings))
+	}
+}
+
+func TestCheckMainSettingsAllowRulesAreNotRuntimeGrants(t *testing.T) {
+	env := home(t)
+	e := newEngine(env, adapter.ClaudeCode)
+	mustSync(t, e, "")
+
+	r := mustCheck(t, e, "")
+
+	if grants := ofKind(r.Findings, drift.KindRuntimeGrant); len(grants) != 0 {
+		t.Errorf("allow rules in settings.json reported as runtime grants:\n%s", dump(grants))
 	}
 }
 

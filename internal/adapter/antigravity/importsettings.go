@@ -19,7 +19,6 @@ const (
 	noteDenyEntry      = "permissions.deny entry %q is not portable; not imported"
 	noteAskList        = "permissions.ask is not imported"
 	noteHookDefinition = "hook %s is not an object; not imported"
-	noteEntryKey       = "permissions.allow entry %q: %v"
 )
 
 func decodeObject(data []byte) (map[string]json.RawMessage, bool) {
@@ -67,14 +66,6 @@ func (im *importer) permissions() error {
 		return err
 	}
 	lists := rawObject(settings[permissionsKey])
-	for _, entry := range textList(lists["allow"]) {
-		key, err := adapter.ElementKey(allowPointer, "", entry)
-		if err != nil {
-			im.note(path, noteEntryKey, entry, err)
-			continue
-		}
-		im.out.Grants = append(im.out.Grants, adapter.Grant{Tool: tool, Path: path, Key: key, Value: entry})
-	}
 	if len(textList(lists["ask"])) > 0 {
 		im.note(path, noteAskList)
 	}

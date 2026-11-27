@@ -19,7 +19,6 @@ const (
 	allowedKey          = "allowed"
 	excludeKey          = "exclude"
 	allowedServers      = "/mcp/allowed"
-	allowedTools        = "/tools/allowed"
 	noteInvalidSettings = "invalid JSON; not imported"
 	noteEventShape      = "hooks/%s is not a list of hook groups; not imported"
 	noteToolsExclude    = "tools.exclude is deprecated; not imported"
@@ -37,25 +36,12 @@ func (im *importer) settings() error {
 	if im.l.scope == adapter.ScopeProject && userSetContextFiles(doc) {
 		im.note(im.l.settings, reasonUserFileName)
 	}
-	im.grants(allowedServers, textList(object(doc, mcpKey)[allowedKey]))
-	im.grants(allowedTools, textList(object(doc, toolsKey)[allowedKey]))
 	if len(textList(object(doc, toolsKey)[excludeKey])) > 0 {
 		im.note(im.l.settings, noteToolsExclude)
 	}
 	im.hooks(object(doc, hooksKey))
 	im.servers(object(doc, serversKey))
 	return nil
-}
-
-func (im *importer) grants(pointer string, entries []string) {
-	for _, entry := range entries {
-		key, err := adapter.ElementKey(pointer, "", entry)
-		if err != nil {
-			im.note(im.l.settings, "%s entry %q: %v", pointer, entry, err)
-			continue
-		}
-		im.out.Grants = append(im.out.Grants, adapter.Grant{Tool: tool, Path: im.l.settings, Key: key, Value: entry})
-	}
 }
 
 func (im *importer) hooks(events map[string]any) {

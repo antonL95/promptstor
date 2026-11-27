@@ -672,27 +672,56 @@ func TestHandEditNeverDecidedSilently(t *testing.T) {
 
 func TestRuntimeGrantPromotion(t *testing.T) {
 	env := fixtureHome(t)
-	firstRun(t, env)
-	if grants := findings(checkReport(t, env), drift.KindRuntimeGrant); len(grants) != 1 {
+	root := testenv.Home(t, "testdata/project").Home
+	local := filepath.Join(root, ".claude", "settings.local.json")
+	write(t, local, "{\n  \"permissions\": {\n    \"allow\": [\"Bash(make lint)\"]\n  }\n}\n")
+	run(t, env, &script{answers: []answer{{applyChanges, "yes"}}}, doctor.Options{Project: root})
+	projectReport := func() drift.Report {
+		r, err := drift.Check(newEngine(t, env), root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	grants := findings(projectReport(), drift.KindRuntimeGrant)
+	if len(grants) != 1 || grants[0].Name != "Bash(make lint)" {
 		t.Fatalf("runtime grants before promotion: %v", grants)
 	}
 	s := &script{answers: []answer{{promoteGrant, "yes"}, {syncNow, "yes"}}}
-	run(t, env, s, doctor.Options{})
+	run(t, env, s, doctor.Options{Project: root})
+	layer, err := library.LoadLayer(filepath.Join(root, ".promptstor"), library.LayerProject, library.LoadOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
 	var promoted []any
-	for _, it := range libraryItems(t, env) {
+	for _, it := range layer {
 		native, _ := it.Native[adapter.ClaudeCode].(map[string]any)
 		if it.Kind == library.KindPermission && native != nil {
 			promoted, _ = native["allow"].([]any)
 		}
 	}
-	if !slices.Contains(promoted, any("Bash(git status)")) {
-		t.Fatalf("no permission item allows the grant: %v", libraryItems(t, env))
+	if !slices.Contains(promoted, any("Bash(make lint)")) {
+		t.Fatalf("no project permission item allows the grant: %v", layer)
 	}
-	if grants := findings(checkReport(t, env), drift.KindRuntimeGrant); len(grants) > 0 {
+	if grants := findings(projectReport(), drift.KindRuntimeGrant); len(grants) > 0 {
 		t.Errorf("runtime grants after promotion: %v", grants)
 	}
+	if !strings.Contains(read(t, filepath.Join(root, ".claude", "settings.json")), "Bash(make lint)") {
+		t.Error("the promoted grant is not in the project settings")
+	}
+	if !strings.Contains(read(t, local), "Bash(make lint)") {
+		t.Error("grant removed from settings.local.json")
+	}
+}
+
+func TestMainSettingsAllowRulesAreNotRuntimeGrants(t *testing.T) {
+	env := fixtureHome(t)
+	firstRun(t, env)
+	if grants := findings(checkReport(t, env), drift.KindRuntimeGrant); len(grants) != 0 {
+		t.Errorf("allow rules in settings.json reported as runtime grants: %v", grants)
+	}
 	if !strings.Contains(read(t, settings(env)), "Bash(git status)") {
-		t.Error("grant removed from settings")
+		t.Error("the allow rule was removed from settings.json")
 	}
 }
 

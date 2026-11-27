@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"os"
 	"regexp"
 	"slices"
 
@@ -47,6 +48,7 @@ func (ex *exporter) permission(it library.Item) {
 		}
 	}
 	for _, r := range rules {
+		r.rule = ex.equivalentRule(r.list, r.rule)
 		key, err := adapter.ElementKey(permissionsPath+r.list, "", r.rule)
 		if err != nil {
 			ex.report(it, err.Error())
@@ -59,6 +61,43 @@ func (ex *exporter) permission(it library.Item) {
 		}
 		ex.add(plan.Unit{Path: ex.l.settings, Kind: manifest.UnitJSONElement, Key: key, Content: content, Mode: fileMode, Items: []library.ID{it.ID}})
 	}
+}
+
+func (ex *exporter) equivalentRule(list, rule string) string {
+	command := bashPattern.FindStringSubmatch(rule)
+	if command == nil {
+		return rule
+	}
+	if ex.existingRules == nil {
+		ex.existingRules = readRules(ex.l.settings)
+	}
+	for _, entry := range ex.existingRules[list] {
+		if same := bashPattern.FindStringSubmatch(entry); same != nil && same[1] == command[1] {
+			return entry
+		}
+	}
+	return rule
+}
+
+func readRules(path string) map[string][]string {
+	rules := map[string][]string{}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return rules
+	}
+	var doc struct {
+		Permissions map[string]json.RawMessage `json:"permissions"`
+	}
+	if json.Unmarshal(data, &doc) != nil {
+		return rules
+	}
+	for _, list := range permissionLists {
+		var entries []string
+		if json.Unmarshal(doc.Permissions[list], &entries) == nil {
+			rules[list] = entries
+		}
+	}
+	return rules
 }
 
 func nativePermissions(value any) (map[string][]string, string) {

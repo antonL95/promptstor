@@ -92,6 +92,9 @@ items:
   source: <home>/.claude/settings.json
   native:
     claude-code:
+      allow:
+      - Bash(make test *)
+      - mcp__docs
       ask:
       - Bash(git commit *)
       deny:
@@ -168,15 +171,6 @@ foreign:
 - path: <home>/.claude/skills/synced/bucket-0001/pdf-tools
   owner: claude.ai
   reason: synced skill; Claude Code overwrites it
-grants:
-- tool: claude-code
-  path: <home>/.claude/settings.json
-  key: /permissions/allow@=Bash(make test *)
-  value: Bash(make test *)
-- tool: claude-code
-  path: <home>/.claude/settings.json
-  key: /permissions/allow@=mcp__docs
-  value: mcp__docs
 notes:
 - path: <home>/.claude.json
   message: 'server docs: secret scrubbed, set TOKEN'

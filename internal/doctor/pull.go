@@ -26,7 +26,7 @@ func (d *doctor) pull(scopes []scopeImports, primary string, selected []string) 
 	for _, s := range scopes {
 		var picked []*candidate
 		for _, it := range s.byTool[primary].Items {
-			if !perTool(it.Kind) && !titleOnlyRule(it) && !covered(it, picked) {
+			if it, ok := pullable(it, primary); ok && !covered(it, picked) {
 				picked = append(picked, newCandidate(it, primary, s.target))
 			}
 		}
@@ -35,7 +35,8 @@ func (d *doctor) pull(scopes []scopeImports, primary string, selected []string) 
 				continue
 			}
 			for _, it := range s.byTool[tool].Items {
-				if perTool(it.Kind) || titleOnlyRule(it) || covered(it, picked) {
+				it, ok := pullable(it, tool)
+				if !ok || covered(it, picked) {
 					continue
 				}
 				ok, err := d.p.Confirm(fmt.Sprintf(questionPull, it.Kind, it.Name, tool, primary), true)
@@ -51,9 +52,24 @@ func (d *doctor) pull(scopes []scopeImports, primary string, selected []string) 
 		if err != nil {
 			return nil, err
 		}
-		all = append(all, append(picked, shared...)...)
+		portable, err := d.pullPortable(s, selected)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, slices.Concat(picked, portable, shared)...)
 	}
 	return all, nil
+}
+
+func pullable(it library.Item, tool string) (library.Item, bool) {
+	switch {
+	case perTool(it.Kind), titleOnlyRule(it):
+		return it, false
+	case it.Kind == library.KindPermission:
+		return nativePermission(it, tool)
+	default:
+		return it, true
+	}
 }
 
 func newCandidate(it library.Item, tool string, t adapter.Target) *candidate {

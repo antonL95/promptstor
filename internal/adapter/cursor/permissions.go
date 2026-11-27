@@ -15,7 +15,6 @@ import (
 const (
 	permissionsKey = "permissions"
 	denyPointer    = "/permissions/deny"
-	allowPointer   = "/permissions/allow"
 	shellAction    = "Shell"
 	readAction     = "Read"
 	writeAction    = "Write"

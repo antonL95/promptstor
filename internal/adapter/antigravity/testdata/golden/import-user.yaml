@@ -158,15 +158,6 @@ foreign:
 - path: <home>/.gemini/config/plugins/migrated-settings
   owner: antigravity plugins
   reason: installed or imported plugin; Antigravity manages it
-grants:
-- tool: antigravity
-  path: <home>/.gemini/antigravity-cli/settings.json
-  key: /permissions/allow@=command(git status)
-  value: command(git status)
-- tool: antigravity
-  path: <home>/.gemini/antigravity-cli/settings.json
-  key: /permissions/allow@=mcp(docs/*)
-  value: mcp(docs/*)
 notes:
 - path: <home>/.gemini/GEMINI.md
   message: shared with Gemini CLI

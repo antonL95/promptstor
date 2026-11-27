@@ -16,7 +16,6 @@ import (
 const (
 	permissionName = "Cursor permissions"
 	noteDenyEntry  = "permissions.deny entry %q is not portable; not imported"
-	noteEntryKey   = "permissions.allow entry %q: %v"
 	noteCLIMoved   = "the Cursor CLI may read cli-config.json from another folder here; not imported"
 	noteVersion    = "not schema version 1; hooks not imported"
 	noteHookShape  = "hooks.%s is not a list of hook definitions; not imported"
@@ -36,14 +35,6 @@ func (im *importer) permissions() error {
 		return err
 	}
 	lists := rawObject(config[permissionsKey])
-	for _, entry := range textList(lists["allow"]) {
-		key, err := adapter.ElementKey(allowPointer, "", entry)
-		if err != nil {
-			im.note(path, noteEntryKey, entry, err)
-			continue
-		}
-		im.out.Grants = append(im.out.Grants, adapter.Grant{Tool: tool, Path: path, Key: key, Value: entry})
-	}
 	im.denies(path, textList(lists["deny"]))
 	return nil
 }

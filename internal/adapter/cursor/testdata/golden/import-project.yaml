@@ -105,11 +105,6 @@ items:
     env: {}
     headers: {}
     resolve: false
-grants:
-- tool: cursor
-  path: <project>/.cursor/cli.json
-  key: /permissions/allow@=Shell(ls)
-  value: Shell(ls)
 notes:
 - path: <project>/.cursor/agents/docs-writer.md
   message: field color not imported

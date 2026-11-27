@@ -91,15 +91,6 @@ items:
         ref: needs-setup:TRACKER_TOKEN
     headers: {}
     resolve: false
-grants:
-- tool: cursor
-  path: <home>/.cursor/cli-config.json
-  key: /permissions/allow@=Shell(git)
-  value: Shell(git)
-- tool: cursor
-  path: <home>/.cursor/cli-config.json
-  key: /permissions/allow@=Read(src/**)
-  value: Read(src/**)
 notes:
 - path: <home>/.cursor/agents/reviewer.md
   message: field tools not imported

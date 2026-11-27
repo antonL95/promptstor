@@ -3,9 +3,11 @@ package doctor_test
 import (
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/antonL95/promptstor/internal/drift"
 	"github.com/antonL95/promptstor/internal/library"
 	"github.com/antonL95/promptstor/internal/paths"
 	"github.com/antonL95/promptstor/internal/testenv"
@@ -120,5 +122,60 @@ func TestSandboxFirstRunStoresOneItemPerVersion(t *testing.T) {
 	hook, found := libraryItem(t, env, library.KindHook, "PreToolUse Bash")
 	if !found || strings.Join(hook.Targets.Include, ",") != "claude-code" {
 		t.Errorf("the Claude hook targets %v, want claude-code only", hook.Targets.Include)
+	}
+}
+
+func TestSandboxFirstRunWritesEachPermissionOnce(t *testing.T) {
+	env := sandboxHome(t)
+	out, _ := firstRun(t, env)
+
+	claude := read(t, settings(env))
+	for rule, want := range map[string]int{
+		`"Bash(security:*)"`:             1,
+		`"Bash(security *)"`:             0,
+		`"Read(~/Library/Keychains/**)"`: 1,
+		`"Edit(~/Library/Keychains/**)"`: 1,
+		`"Bash(git status:*)"`:           1,
+	} {
+		if got := strings.Count(claude, rule); got != want {
+			t.Errorf("settings.json holds %s %d times, want %d\n%s\n%s", rule, got, want, claude, out)
+		}
+	}
+	var keychain []library.Item
+	for _, it := range libraryItems(t, env) {
+		if it.Kind == library.KindPermission && it.Portable != nil && slices.Contains(it.Portable.DenyPaths, "~/Library/Keychains/**") {
+			keychain = append(keychain, it)
+		}
+	}
+	if len(keychain) != 1 {
+		t.Fatalf("the Keychain deny is stored in %d permission items, want one", len(keychain))
+	}
+	for _, tool := range []string{"antigravity", "claude-code", "opencode"} {
+		if !slices.Contains(keychain[0].Targets.Include, tool) {
+			t.Errorf("the Keychain deny targets %v, which lacks %s", keychain[0].Targets.Include, tool)
+		}
+	}
+}
+
+func TestSandboxFirstRunAsksToShareADeny(t *testing.T) {
+	env := sandboxHome(t)
+	_, s := firstRun(t, env, answer{"Share the denies", "no"})
+	if !s.wasAsked("Share the denies (path ~/Library/Keychains/**) with codex, gemini-cli?") {
+		t.Errorf("doctor did not ask to share the Keychain deny; asked %q", s.asked)
+	}
+	for _, it := range libraryItems(t, env) {
+		if it.Kind == library.KindPermission && it.Portable != nil && slices.Contains(it.Portable.DenyPaths, "~/Library/Keychains/**") {
+			if got := strings.Join(it.Targets.Include, ","); got != "antigravity,claude-code,opencode" {
+				t.Errorf("an unshared deny targets %s", got)
+			}
+		}
+	}
+}
+
+func TestSandboxFirstRunReportsNoRuntimeGrants(t *testing.T) {
+	env := sandboxHome(t)
+	firstRun(t, env)
+	if grants := findings(checkReport(t, env), drift.KindRuntimeGrant); len(grants) != 0 {
+		t.Errorf("main settings allow rules are reported as runtime grants:\n%v", grants)
 	}
 }

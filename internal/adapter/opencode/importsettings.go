@@ -5,7 +5,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/antonL95/promptstor/internal/adapter"
 	"github.com/antonL95/promptstor/internal/library"
 	"github.com/antonL95/promptstor/internal/manifest"
 )
@@ -75,8 +74,6 @@ func (im *importer) permissions(documents []document) {
 		}
 		switch {
 		case rule.Effect == effectAllow:
-			value := rule.Action + " " + rule.Resource
-			im.out.Grants = append(im.out.Grants, adapter.Grant{Tool: tool, Path: rule.path, Key: rule.key, Value: value})
 			continue
 		case rule.Effect == effectAsk:
 			if !asked[rule.path] {
