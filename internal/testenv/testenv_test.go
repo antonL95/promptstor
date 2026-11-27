@@ -89,6 +89,21 @@ func TestCopyRefusesLinksLeavingTheTree(t *testing.T) {
 	}
 }
 
+func TestTreeHashWithoutSkipsTheNamedTrees(t *testing.T) {
+	dir := fixture(t)
+	skipped := filepath.Join(dir, "state")
+	before := TreeHashWithout(t, dir, skipped)
+
+	write(t, filepath.Join(skipped, "manifest.json"), "{}", 0o600)
+
+	if TreeHashWithout(t, dir, skipped) != before {
+		t.Error("a change inside a skipped tree changed the hash")
+	}
+	if TreeHash(t, dir) == before {
+		t.Error("TreeHash ignored the new tree")
+	}
+}
+
 func TestTreeHashSeesEveryChange(t *testing.T) {
 	changes := map[string]func(t *testing.T, dir string){
 		"content": func(t *testing.T, dir string) { write(t, filepath.Join(dir, "bin", "hook"), "other", 0o755) },

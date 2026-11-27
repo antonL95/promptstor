@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -37,10 +38,21 @@ func Golden(t testing.TB, path string, got []byte) {
 
 func TreeHash(t testing.TB, root string) string {
 	t.Helper()
+	return TreeHashWithout(t, root)
+}
+
+func TreeHashWithout(t testing.TB, root string, skipped ...string) string {
+	t.Helper()
 	hash := sha256.New()
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil || path == root {
 			return err
+		}
+		if slices.Contains(skipped, path) {
+			if entry.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
 		}
 		return hashEntry(hash, root, path, entry)
 	})

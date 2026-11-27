@@ -1,7 +1,6 @@
 package doctor
 
 import (
-	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -11,7 +10,7 @@ import (
 
 const (
 	questionShareDenies = "Share the denies (%s) with %s?"
-	permissionsFor      = "Permissions for %s"
+	permissionsFrom     = "Permissions from %s"
 	patternCommand      = "command"
 	patternPath         = "path"
 	patternServer       = "allowed MCP server"
@@ -76,17 +75,15 @@ func (d *doctor) pullPortable(s scopeImports, selected []string) ([]*candidate, 
 			}
 		}
 	}
-	groups := groupPatterns(order, holders, sources)
-	for _, g := range groups {
+	var out []*candidate
+	for _, g := range groupPatterns(order, holders, sources) {
+		name := fmt.Sprintf(permissionsFrom, strings.Join(g.tools, ", "))
 		if err := d.shareDenies(g, selected); err != nil {
 			return nil, err
 		}
-	}
-	var out []*candidate
-	for _, g := range mergeGroups(groups) {
 		it := library.Item{
 			Kind:     library.KindPermission,
-			Name:     fmt.Sprintf(permissionsFor, strings.Join(g.tools, ", ")),
+			Name:     name,
 			Source:   g.source,
 			Portable: g.portable(),
 			Targets:  library.Targets{Include: g.tools},
@@ -130,24 +127,6 @@ func (d *doctor) shareDenies(g *denyGroup, selected []string) error {
 	}
 	g.tools = slices.Sorted(slices.Values(append(g.tools, others...)))
 	return nil
-}
-
-func mergeGroups(groups []*denyGroup) []*denyGroup {
-	byTools := map[string]*denyGroup{}
-	var merged []*denyGroup
-	for _, g := range groups {
-		key := strings.Join(g.tools, ",")
-		if first, found := byTools[key]; found {
-			first.patterns = append(first.patterns, g.patterns...)
-			continue
-		}
-		byTools[key] = g
-		merged = append(merged, g)
-	}
-	slices.SortStableFunc(merged, func(a, b *denyGroup) int {
-		return cmp.Compare(strings.Join(a.tools, ","), strings.Join(b.tools, ","))
-	})
-	return merged
 }
 
 func (g *denyGroup) portable() *library.PortablePermission {

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/antonL95/promptstor/internal/backup"
 	"github.com/antonL95/promptstor/internal/doctor"
 	"github.com/antonL95/promptstor/internal/drift"
 	"github.com/antonL95/promptstor/internal/library"
@@ -185,6 +186,38 @@ func TestSandboxFirstRunConverges(t *testing.T) {
 	out, code := run(t, env, &script{}, doctor.Options{Check: true})
 	if code != 0 {
 		t.Errorf("doctor --check after acknowledging exits %d:\n%s\n--- first run\n%s", code, out, first)
+	}
+}
+
+var undoCommand = regexp.MustCompile(`undo everything with: promptstor restore (\S+)\)`)
+
+func TestSandboxUndoEverythingRemovesTheGeminiPolicyFile(t *testing.T) {
+	env := sandboxHome(t)
+	env.StateHome = filepath.Join(t.TempDir(), "state")
+	own := filepath.Join(env.ConfigHome, "promptstor")
+	before := testenv.TreeHashWithout(t, env.Home, own)
+	out, _ := firstRun(t, env, answer{"Share the denies (path", "no"})
+	policy := filepath.Join(env.Home, ".gemini", "policies", "promptstor.toml")
+	if !exists(policy) {
+		t.Fatalf("the first run did not create %s\n%s", policy, out)
+	}
+	match := undoCommand.FindStringSubmatch(out)
+	if match == nil {
+		t.Fatalf("no undo command in the first run:\n%s", out)
+	}
+
+	restored, err := newEngine(t, env).Backups().Restore(match[1], "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, a := range restored.Actions {
+		if a.Op == backup.OpBlocked {
+			t.Errorf("restore blocked %s: %s", a.Path, a.Detail)
+		}
+	}
+	if after := testenv.TreeHashWithout(t, env.Home, own); after != before {
+		t.Errorf("restoring %s did not bring the home back: %+v", match[1], restored.Actions)
 	}
 }
 

@@ -126,6 +126,7 @@ type restorer struct {
 	dryRun  bool
 	plan    RestorePlan
 	removed map[string]bool
+	created map[string]bool
 }
 
 func (r *restorer) act(path, op, detail string) {
@@ -182,6 +183,9 @@ func (r *restorer) restore(f SnapFile) error {
 func (r *restorer) restoreAbsent(f SnapFile, current fsx.Entry) error {
 	if !current.Exists {
 		return nil
+	}
+	if current.IsDir && !current.IsLink {
+		return r.removeCreatedTree(f.Path)
 	}
 	if ok, err := r.clearable(f.Path, current); !ok || err != nil {
 		return err

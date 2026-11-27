@@ -73,6 +73,7 @@ promptstor restore <snapshot>
 
 - The first run prints its snapshot id. Restoring it puts your tool files back as they were. Your library and PromptStor settings stay.
 - A restore makes folders match the snapshot, so files added to a backed up folder afterwards are removed. Run it with `--dry-run` first.
+- A folder that did not exist when the snapshot was taken is removed again when every file in it was written by PromptStor. When it also holds files PromptStor did not write, the restore leaves the folder alone and lists those files.
 - Every restore takes a snapshot of its own and prints how to undo it.
 - `--tool <id>` restores the files of one tool only.
 - After a sync or a restore, PromptStor keeps the newest 100 snapshots of changes and restores and deletes older ones. First run snapshots are always kept.

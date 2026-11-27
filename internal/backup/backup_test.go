@@ -936,6 +936,45 @@ func TestDirectoriesCreatedAfterSnapshotRemovedOnRestore(t *testing.T) {
 	}
 }
 
+func TestFirstRunRestoreRemovesADirectoryFilledByLaterChanges(t *testing.T) {
+	env := home(t)
+	s := store(env)
+	before := testenv.TreeHash(t, env.Home)
+	first := take(t, s, backup.ReasonFirstRun, entry(env, claudeTool, ".claude/fresh"))
+	take(t, s, backup.ReasonChange, entry(env, claudeTool, ".claude/fresh/skills/demo/SKILL.md"))
+	write(t, at(env, ".claude/fresh/skills/demo/SKILL.md"), "created by a sync\n")
+
+	restored := restore(t, s, first.ID, "", false)
+
+	if got := testenv.TreeHash(t, env.Home); got != before {
+		t.Errorf("home differs from the first-run snapshot, actions %+v", restored.Actions)
+	}
+}
+
+func TestFirstRunRestoreBlocksOnFilesNobodyRecorded(t *testing.T) {
+	env := home(t)
+	s := store(env)
+	first := take(t, s, backup.ReasonFirstRun, entry(env, claudeTool, ".claude/fresh"))
+	take(t, s, backup.ReasonChange, entry(env, claudeTool, ".claude/fresh/run.sh"))
+	write(t, at(env, ".claude/fresh/run.sh"), "echo run\n")
+	write(t, at(env, ".claude/fresh/notes/mine.md"), "mine\n")
+
+	restored := restore(t, s, first.ID, "", false)
+
+	for _, rel := range []string{".claude/fresh/run.sh", ".claude/fresh/notes/mine.md"} {
+		if !exists(t, at(env, rel)) {
+			t.Errorf("%s was deleted although the directory holds an unknown file", rel)
+		}
+	}
+	blocked := slices.IndexFunc(restored.Actions, func(a backup.RestoreAction) bool { return a.Op == backup.OpBlocked })
+	if blocked < 0 || restored.Actions[blocked].Path != at(env, ".claude/fresh") || !strings.Contains(restored.Actions[blocked].Detail, filepath.Join("notes", "mine.md")) {
+		t.Errorf("actions %+v, want .claude/fresh blocked naming notes/mine.md", restored.Actions)
+	}
+	if strings.Contains(restored.Actions[max(blocked, 0)].Detail, "run.sh") {
+		t.Errorf("the block lists run.sh, which a later snapshot recorded as created")
+	}
+}
+
 func TestCreatedDirectoryHoldingNewFilesKeptOnRestore(t *testing.T) {
 	env := home(t)
 	s := store(env)

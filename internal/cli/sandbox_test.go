@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -39,6 +40,27 @@ func checkFindings(t *testing.T, d Deps) ([]drift.Finding, int) {
 		t.Fatalf("decode the check report: %v\n%s", err, out)
 	}
 	return report.Findings, code
+}
+
+var firstRunSnapshot = regexp.MustCompile(`undo everything with: promptstor restore (\S+)\)`)
+
+func TestSandboxUndoEverythingRestoresTheHome(t *testing.T) {
+	d := sandboxDeps(t)
+	own := filepath.Join(d.Env.ConfigHome, "promptstor")
+	before := testenv.TreeHashWithout(t, d.Env.Home, own)
+
+	first := mustRun(t, d, "doctor", "--yes")
+	match := firstRunSnapshot.FindStringSubmatch(first)
+	if match == nil {
+		t.Fatalf("the first run printed no undo command:\n%s", first)
+	}
+	out, err := run(t, d, "restore", match[1])
+	if err != nil {
+		t.Fatalf("restore %s: %v\n%s", match[1], err, out)
+	}
+	if after := testenv.TreeHashWithout(t, d.Env.Home, own); after != before {
+		t.Errorf("restoring the first-run snapshot did not bring the home back\n%s", out)
+	}
 }
 
 func TestSandboxFirstRunLeavesNothingPending(t *testing.T) {
