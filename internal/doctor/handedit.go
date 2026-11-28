@@ -88,5 +88,5 @@ func (d *doctor) keepSecret(f drift.Finding, items []stagedItem) (bool, error) {
 }
 
 func holdsSecret(it library.Item) bool {
-	return secrets.TextHoldsLiteral(it.Body) || secrets.HoldsLiteral(it.Native)
+	return secrets.ItemHoldsLiteral(it)
 }

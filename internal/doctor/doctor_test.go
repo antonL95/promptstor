@@ -733,6 +733,28 @@ func TestKeepingAHandEditWithASecretAsksFirst(t *testing.T) {
 	}
 }
 
+func TestKeepingASkillFileWithASecretAsksFirst(t *testing.T) {
+	env := fixtureHome(t)
+	firstRun(t, env)
+	write(t, filepath.Join(env.LibraryDir(), "skills", "release-notes", "scripts", "run.sh"), "#!/bin/sh\n./deploy\n")
+	run(t, env, &script{answers: []answer{{syncNow, "yes"}}}, doctor.Options{})
+	helper := filepath.Join(env.Home, ".claude", "skills", "release-notes", "scripts", "run.sh")
+	if !strings.Contains(read(t, helper), "./deploy") {
+		t.Fatalf("setup: %s", read(t, helper))
+	}
+	write(t, helper, "#!/bin/sh\nAPI_TOKEN=fixture-literal-value-0002 ./deploy\n")
+	s := &script{answers: []answer{{handEdited, "Keep the hand edit (pull it into the library)"}, {keepSecret, "no"}, {syncNow, "yes"}}}
+
+	out, _ := run(t, env, s, doctor.Options{})
+
+	if !s.wasAsked(keepSecret) || strings.Contains(out, "fixture-literal-value-0002") {
+		t.Errorf("questions %v:\n%s", s.asked, out)
+	}
+	if strings.Contains(read(t, filepath.Join(env.LibraryDir(), "skills", "release-notes", "scripts", "run.sh")), "API_TOKEN") {
+		t.Error("the skill file with the secret was pulled without consent")
+	}
+}
+
 func TestKeepingAProjectHandEditWithASecretIsRefused(t *testing.T) {
 	env := fixtureHome(t)
 	root := testenv.Home(t, "testdata/project").Home

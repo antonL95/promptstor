@@ -4,6 +4,8 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+
+	"github.com/antonL95/promptstor/internal/library"
 )
 
 var (
@@ -40,6 +42,18 @@ func HoldsLiteral(native any) bool {
 			if HoldsLiteral(field) {
 				return true
 			}
+		}
+	}
+	return false
+}
+
+func ItemHoldsLiteral(it library.Item) bool {
+	if TextHoldsLiteral(it.Body) || HoldsLiteral(it.Native) {
+		return true
+	}
+	for _, file := range it.Files {
+		if TextHoldsLiteral(string(file.Data)) {
+			return true
 		}
 	}
 	return false

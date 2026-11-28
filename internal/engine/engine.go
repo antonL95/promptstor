@@ -204,7 +204,7 @@ func (e Engine) plan(projectRoot string, opt plan.Options) (Plan, manifest.Manif
 func hidden(items []library.Item) map[library.ID]bool {
 	ids := map[library.ID]bool{}
 	for _, it := range items {
-		if secrets.TextHoldsLiteral(it.Body) {
+		if secrets.ItemHoldsLiteral(it) {
 			ids[it.ID] = true
 		}
 	}
