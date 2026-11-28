@@ -104,6 +104,7 @@ func (ex *exporter) server(it library.Item) {
 		ex.report(it, reason)
 		return
 	}
+	native = adapter.KeepTransportEmptyFields(native, it.MCP.Transport, []string{commandKey, environmentKey}, []string{urlKey, headersKey})
 	var lost []string
 	for _, key := range slices.Sorted(maps.Keys(existing.fields)) {
 		_, carried := native[key]

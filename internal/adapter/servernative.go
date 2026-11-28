@@ -52,6 +52,24 @@ func WithEmptyFields(native, fields map[string]any, names []string) map[string]a
 	return native
 }
 
+func KeepTransportEmptyFields(native map[string]any, transport string, stdio, remote []string) map[string]any {
+	valid := remote
+	if transport == "stdio" {
+		valid = stdio
+	}
+	return KeepEmptyFieldsFor(native, slices.Concat(stdio, remote), valid)
+}
+
+func KeepEmptyFieldsFor(native map[string]any, carried, valid []string) map[string]any {
+	kept := maps.Clone(native)
+	for key, value := range native {
+		if emptyValue(value) && slices.Contains(carried, key) && !slices.Contains(valid, key) {
+			delete(kept, key)
+		}
+	}
+	return kept
+}
+
 func WithEmptyRawFields(native map[string]any, fields map[string]json.RawMessage, names []string) map[string]any {
 	decoded := map[string]any{}
 	for _, name := range names {

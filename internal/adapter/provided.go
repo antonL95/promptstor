@@ -1,7 +1,9 @@
 package adapter
 
 import (
+	"encoding/json"
 	"fmt"
+	"reflect"
 	"strings"
 )
 
@@ -10,6 +12,25 @@ const (
 	ReasonDefinedIn  = "conflict: defined in "
 	reasonShadow     = ReasonDefinedIn + "%s with different content, which %s loads; not written. Change one of them or exclude the item for this tool"
 )
+
+func SameServer(a, b []byte) bool {
+	left, okLeft := significantFields(a)
+	right, okRight := significantFields(b)
+	return okLeft && okRight && reflect.DeepEqual(left, right)
+}
+
+func significantFields(data []byte) (map[string]any, bool) {
+	var fields map[string]any
+	if json.Unmarshal(data, &fields) != nil || fields == nil {
+		return nil, false
+	}
+	for key, value := range fields {
+		if emptyValue(value) || value == false && key == "disabled" {
+			delete(fields, key)
+		}
+	}
+	return fields, true
+}
 
 func Provided(it Unsupported) bool { return strings.HasPrefix(it.Reason, ReasonProvidedBy) }
 

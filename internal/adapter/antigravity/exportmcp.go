@@ -66,6 +66,7 @@ func (ex *exporter) server(it library.Item, existing map[string]json.RawMessage)
 		ex.report(it, reason)
 		return
 	}
+	native = adapter.KeepTransportEmptyFields(native, it.MCP.Transport, []string{"command", "args", "env"}, []string{"serverUrl", "url", "headers"})
 	current := rawObject(existing[it.Name])
 	var lost []string
 	for _, field := range slices.Sorted(maps.Keys(current)) {

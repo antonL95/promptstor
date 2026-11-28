@@ -7,7 +7,6 @@ import (
 
 	"github.com/antonL95/promptstor/internal/adapter"
 	"github.com/antonL95/promptstor/internal/library"
-	"github.com/antonL95/promptstor/internal/manifest"
 )
 
 func (ex *exporter) localServers() (string, map[string]json.RawMessage) {
@@ -19,8 +18,15 @@ func (ex *exporter) localServers() (string, map[string]json.RawMessage) {
 		ex.local = map[string]json.RawMessage{}
 		var doc serversDoc
 		if data, err := os.ReadFile(path); err == nil && json.Unmarshal(data, &doc) == nil {
-			if servers := doc.Projects[ex.t.ProjectRoot].Servers; servers != nil {
-				ex.local = servers
+			keys := []string{ex.t.ProjectRoot}
+			if resolved, err := filepath.EvalSymlinks(ex.t.ProjectRoot); err == nil && resolved != ex.t.ProjectRoot {
+				keys = append(keys, resolved)
+			}
+			for _, key := range keys {
+				if servers := doc.Projects[key].Servers; servers != nil {
+					ex.local = servers
+					break
+				}
 			}
 		}
 	}
@@ -33,9 +39,7 @@ func (ex *exporter) providedLocally(it library.Item, content []byte) bool {
 	if !found {
 		return false
 	}
-	want, err := manifest.Hash(manifest.UnitJSON, content)
-	have, otherErr := manifest.Hash(manifest.UnitJSON, raw)
-	if err == nil && otherErr == nil && want == have {
+	if adapter.SameServer(content, raw) {
 		ex.report(it, adapter.ProvidedBy(path))
 		return true
 	}

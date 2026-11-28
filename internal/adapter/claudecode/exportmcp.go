@@ -41,6 +41,7 @@ func (ex *exporter) server(it library.Item) {
 		ex.report(it, reason)
 		return
 	}
+	native = adapter.KeepTransportEmptyFields(native, it.MCP.Transport, []string{"command", "args", "env"}, []string{"url", "headers"})
 	content, err := withNative(rendered, native)
 	if err != nil {
 		ex.report(it, err.Error())

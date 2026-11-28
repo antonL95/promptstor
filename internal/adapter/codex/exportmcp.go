@@ -77,6 +77,7 @@ func (ex *exporter) server(it library.Item, existing map[string]any) {
 		ex.report(it, reason)
 		return
 	}
+	native = adapter.KeepTransportEmptyFields(native, it.MCP.Transport, []string{fieldCommand, fieldArgs, fieldEnv, fieldEnvVars}, []string{fieldURL, fieldBearer, fieldHeaders, fieldEnvHeaders})
 	if extra := unknownSettings(existing, native); len(extra) > 0 {
 		ex.report(it, fmt.Sprintf(reasonWouldDrop, it.Name, strings.Join(extra, ", ")))
 		return

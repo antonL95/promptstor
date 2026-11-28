@@ -22,6 +22,52 @@ const linkedServers = `{
 }
 `
 
+func TestHandWrittenCopyInTheWrittenFileIsAConflict(t *testing.T) {
+	tg, _, jsonc := linkedConfig(t)
+	servers := serversOf(importFrom(t, tg).Items)
+	write(t, jsonc, `{"mcp":{"servers":{"tracker":{"type":"local","command":["example-tracker","--quiet"],"environment":{"MODE":"readonly"}}}}}`)
+
+	units, unsupported := export(t, tg, servers...)
+
+	reasons := map[string]string{}
+	for _, u := range unsupported {
+		reasons[u.Name] = u.Reason
+	}
+	if want := adapter.ShadowConflict(jsonc, adapter.OpenCode); reasons["tracker"] != want {
+		t.Errorf("tracker %q, want %q", reasons["tracker"], want)
+	}
+	if !adapter.Provided(adapter.Unsupported{Reason: reasons["docs"]}) {
+		t.Errorf("docs %q, want provided", reasons["docs"])
+	}
+	if len(units) != 0 {
+		t.Errorf("units %s", describe(tg, units))
+	}
+}
+
+func TestRecordedEmptyFieldsFollowTheTransport(t *testing.T) {
+	tg := emptyTarget(t, adapter.ScopeUser)
+	it := server("ps_moved", "moved", library.MCPServer{Transport: "http", URL: "https://moved.example.com/mcp"})
+	it.Native = map[string]any{adapter.OpenCode: map[string]any{"environment": map[string]any{}, "headers": map[string]any{}}}
+
+	units, _ := export(t, tg, it)
+
+	if len(units) != 1 || string(units[0].Content) != `{"headers":{},"type":"remote","url":"https://moved.example.com/mcp"}` {
+		t.Errorf("units %s", describe(tg, units))
+	}
+}
+
+func TestServerEqualButForEmptyFieldsIsProvided(t *testing.T) {
+	tg, linked, _ := linkedConfig(t)
+	write(t, filepath.Join(tg.Env.Home, "dotfiles", "opencode.json"), `{"mcp":{"servers":{"plain":{"type":"local","command":["example-plain"],"environment":{},"disabled":false}}}}`)
+
+	units, unsupported := export(t, tg, server("ps_plain", "plain", local("example-plain")))
+
+	want := []adapter.Unsupported{unsupportedFor("ps_plain", "plain", adapter.ReasonProvidedBy+linked, false)}
+	if len(units) != 0 || !reflect.DeepEqual(unsupported, want) {
+		t.Errorf("units %s unsupported %+v", describe(tg, units), unsupported)
+	}
+}
+
 func linkedConfig(t *testing.T) (adapter.Target, string, string) {
 	t.Helper()
 	tg := emptyTarget(t, adapter.ScopeUser)

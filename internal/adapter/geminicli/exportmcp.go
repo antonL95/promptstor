@@ -40,6 +40,7 @@ func (ex *exporter) server(it library.Item) {
 		ex.report(it, reason)
 		return
 	}
+	native = adapter.KeepTransportEmptyFields(native, it.MCP.Transport, []string{"command", "args", "env"}, []string{"url", "type", "headers", "httpUrl"})
 	if extra := adapter.ExistingExtras(object(object(ex.existing, serversKey), it.Name), serverFields, native); len(extra) > 0 {
 		ex.report(it, fmt.Sprintf(reasonWouldDrop, it.Name, strings.Join(extra, ", ")))
 		return

@@ -26,6 +26,7 @@ type exporter struct {
 	l           layout
 	servers     map[string]mcpEntry
 	elsewhere   map[string]mcpEntry
+	written     map[string]mcpEntry
 	nested      bool
 	units       []plan.Unit
 	unsupported []adapter.Unsupported
@@ -40,7 +41,8 @@ func (Adapter) Export(t adapter.Target, items []library.Item) ([]plan.Unit, []ad
 	if err != nil {
 		return nil, nil, err
 	}
-	ex := &exporter{t: t, l: l, servers: mergedServers(documents), elsewhere: serversElsewhere(documents, l.at(jsoncName))}
+	written := l.at(jsoncName)
+	ex := &exporter{t: t, l: l, servers: mergedServers(documents), elsewhere: serversElsewhere(documents, written), written: serversIn(documents, written)}
 	ex.nested = hasServerNamedServers(l, documents)
 	ex.rules(items)
 	for _, it := range items {
