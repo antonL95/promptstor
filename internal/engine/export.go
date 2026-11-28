@@ -78,19 +78,38 @@ func (e Engine) export(t adapter.Target, a adapter.Adapter, items []library.Item
 }
 
 func (e Engine) releaseShadowCopies(x *toolExport, m manifest.Manifest) {
+	entries := m.ForTool(x.tool)
 	for i, u := range x.unsupported {
-		if !adapter.IsShadowConflict(u) || !x.held[u.ItemID] {
+		shadowing := adapter.Provided(u) && u.Overrides != ""
+		if !shadowing && (!adapter.IsShadowConflict(u) || !x.held[u.ItemID]) {
 			continue
 		}
-		owned := slices.IndexFunc(m.ForTool(x.tool), func(entry manifest.Entry) bool { return slices.Contains(entry.Items, u.ItemID) })
-		if owned < 0 {
+		at := slices.IndexFunc(entries, func(entry manifest.Entry) bool { return slices.Contains(entry.Items, u.ItemID) })
+		if at < 0 {
 			continue
 		}
-		if slices.Contains(e.Release, u.ItemID) {
+		owned := entries[at]
+		if shadowing {
+			if owned.Adopted {
+				continue
+			}
+			u.Reason = adapter.ShadowConflict(u.Overrides, x.tool)
+		}
+		released := slices.Contains(e.Release, u.ItemID)
+		switch {
+		case released:
 			delete(x.held, u.ItemID)
-			continue
+		case owned.Adopted:
+			u.Reason += fmt.Sprintf(adapter.ReasonAdoptedCopy, owned.Path)
+			x.held[u.ItemID] = true
+		default:
+			u.Reason += fmt.Sprintf(adapter.ReasonOwnedCopy, owned.Path)
+			x.held[u.ItemID] = true
 		}
-		x.unsupported[i].Reason += fmt.Sprintf(adapter.ReasonOwnedCopy, m.ForTool(x.tool)[owned].Path)
+		if !released {
+			u.Copy = owned.Path
+		}
+		x.unsupported[i] = u
 	}
 }
 

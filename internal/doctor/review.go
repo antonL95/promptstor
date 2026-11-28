@@ -1,9 +1,9 @@
 package doctor
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/antonL95/promptstor/internal/adapter"
 	"github.com/antonL95/promptstor/internal/drift"
@@ -14,14 +14,16 @@ import (
 )
 
 const (
-	questionHandEdit   = "%s was changed outside PromptStor (%s). What should happen?"
-	questionGrant      = "Promote runtime grant %s (%s, %s) into the library?"
-	questionAck        = "Acknowledge %s for %s (%s)?"
-	questionSync       = "Sync now?"
-	questionRemoveCopy = "Remove PromptStor's copy of %s in %s? It overrides a different version that %s loads first, and a snapshot is taken before it is removed."
-	handLeave          = "leave it"
-	handPull           = "pull into the library"
-	handOverwrite      = "overwrite with the library"
+	questionHandEdit     = "%s was changed outside PromptStor (%s). What should happen?"
+	questionGrant        = "Promote runtime grant %s (%s, %s) into the library?"
+	questionAck          = "Acknowledge %s for %s (%s)?"
+	questionSync         = "Sync now?"
+	questionRemoveCopy   = "Remove PromptStor's copy of %s in %s? It overrides a different version that %s loads first, and a snapshot is taken before it is removed."
+	questionStopManaging = "Stop managing %s in %s? The text stays and keeps overriding %s."
+	otherDefinition      = "the other definition"
+	handLeave            = "leave it"
+	handPull             = "pull into the library"
+	handOverwrite        = "overwrite with the library"
 )
 
 var handEditOptions = []string{handLeave, handPull, handOverwrite}
@@ -152,11 +154,14 @@ func (d *doctor) resolve(f drift.Finding, s *staged) error {
 			return d.acknowledge(f, s)
 		}
 	case drift.KindSharedConflict:
-		copyPath, owned := ownedCopy(f.Detail)
-		if !owned {
+		if f.Copy == "" {
 			return nil
 		}
-		ok, err := d.p.Confirm(fmt.Sprintf(questionRemoveCopy, f.Name, copyPath, f.Tool), true)
+		question, release := fmt.Sprintf(questionRemoveCopy, f.Name, f.Copy, f.Tool), true
+		if adapter.AdoptedCopy(f.Detail) {
+			question, release = fmt.Sprintf(questionStopManaging, f.Name, f.Copy, cmp.Or(f.Overrides, otherDefinition)), false
+		}
+		ok, err := d.p.Confirm(question, release)
 		if err != nil {
 			return err
 		}
@@ -165,16 +170,6 @@ func (d *doctor) resolve(f drift.Finding, s *staged) error {
 		}
 	}
 	return nil
-}
-
-func ownedCopy(detail string) (string, bool) {
-	prefix, _, _ := strings.Cut(adapter.ReasonOwnedCopy, "%s")
-	_, rest, found := strings.Cut(detail, prefix)
-	if !found {
-		return "", false
-	}
-	path, _, _ := strings.Cut(rest, " ")
-	return path, path != ""
 }
 
 func (d *doctor) acknowledge(f drift.Finding, s *staged) error {

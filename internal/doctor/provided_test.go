@@ -63,7 +63,10 @@ func TestFirstRunWritesNoShadowCopyOfServersOpencodeAlreadyLoads(t *testing.T) {
 	}
 }
 
-const removeCopy = "Remove PromptStor's copy"
+const (
+	removeCopy   = "Remove PromptStor's copy"
+	stopManaging = "Stop managing"
+)
 
 func listSnapshots(t *testing.T, env paths.Env) []backup.Snapshot {
 	t.Helper()
@@ -143,6 +146,115 @@ func TestDoctorRemovesTheOwnedShadowCopy(t *testing.T) {
 				t.Error("no snapshot was taken before removing the copy")
 			}
 		})
+	}
+}
+
+func adoptedShadowCopy(t *testing.T) (paths.Env, string, string) {
+	t.Helper()
+	env := fixtureHome(t)
+	config := filepath.Join(env.Home, ".config", "opencode")
+	jsonc := filepath.Join(config, "opencode.jsonc")
+	if err := os.MkdirAll(config, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(jsonc, []byte(dotfilesServers), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	firstRun(t, env, answer{keepInSync, "claude-code,codex,opencode"})
+	dotfiles := filepath.Join(env.Home, "dotfiles", "opencode.json")
+	if err := os.MkdirAll(filepath.Dir(dotfiles), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dotfiles, []byte(strings.Replace(dotfilesServers, "--verbose", "--quiet", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	linked := filepath.Join(config, "opencode.json")
+	if err := os.Symlink(dotfiles, linked); err != nil {
+		t.Fatal(err)
+	}
+	items, err := filepath.Glob(filepath.Join(env.LibraryDir(), "mcp", "*.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed := false
+	for _, path := range items {
+		data := read(t, path)
+		if strings.Contains(data, "example-tracker") {
+			write(t, path, strings.Replace(data, "--verbose", "--loud", 1))
+			changed = true
+		}
+	}
+	if !changed {
+		t.Fatalf("setup: no library tracker in %v", items)
+	}
+	return env, linked, jsonc
+}
+
+func TestConflictNamesAnAdoptedCopyAsTheUsersOwn(t *testing.T) {
+	env, _, jsonc := adoptedShadowCopy(t)
+
+	check, code := run(t, env, &script{}, doctor.Options{Check: true})
+
+	if code != 1 || !strings.Contains(check, "your copy in "+jsonc+", which PromptStor adopted, overrides it") || strings.Contains(check, "PromptStor's copy in") {
+		t.Errorf("doctor --check exit %d:\n%s", code, check)
+	}
+}
+
+func TestDoctorStopsManagingAnAdoptedCopyOnlyWhenAsked(t *testing.T) {
+	for name, c := range map[string]struct {
+		prompter func() *script
+		yes      bool
+		released bool
+	}{
+		"yes flag": {prompter: func() *script { return &script{} }, yes: true},
+		"answer":   {prompter: func() *script { return &script{answers: []answer{{stopManaging, "yes"}, {syncNow, "yes"}}} }, released: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env, linked, jsonc := adoptedShadowCopy(t)
+			before := read(t, jsonc)
+			s := c.prompter()
+
+			if c.yes {
+				run(t, env, doctor.LinePrompter(strings.NewReader(""), io.Discard, false, true), doctor.Options{Yes: true})
+			} else {
+				run(t, env, s, doctor.Options{})
+				question := "Stop managing tracker in " + jsonc + "? The text stays and keeps overriding " + linked
+				if !s.wasAsked(question) || s.wasAsked(removeCopy) {
+					t.Errorf("questions %v, want %q", s.asked, question)
+				}
+			}
+
+			if read(t, jsonc) != before {
+				t.Errorf("the adopted copy changed:\n%s", read(t, jsonc))
+			}
+			check, _ := run(t, env, &script{}, doctor.Options{Check: true})
+			if got := !strings.Contains(check, "which PromptStor adopted"); got != c.released {
+				t.Errorf("released %v, want %v:\n%s", got, c.released, check)
+			}
+		})
+	}
+}
+
+func TestRemoveCopyQuestionKeepsAPathWithSpaces(t *testing.T) {
+	env := fixtureHome(t)
+	spaced := filepath.Join(env.Home, "Application Support")
+	env.ConfigHome = spaced
+	config := filepath.Join(spaced, "opencode")
+	jsonc := filepath.Join(config, "opencode.jsonc")
+	write(t, jsonc, "{}\n")
+	write(t, filepath.Join(env.Home, ".claude.json"), `{"mcpServers":{"tracker":{"type":"stdio","command":"example-tracker","args":["--verbose"],"env":{"MODE":"readonly"}}}}`)
+	firstRun(t, env, answer{keepInSync, "claude-code,codex,opencode"}, answer{`Share MCP server "tracker"`, "yes"})
+	dotfiles := filepath.Join(env.Home, "dotfiles", "opencode.json")
+	write(t, dotfiles, strings.Replace(dotfilesServers, "--verbose", "--quiet", 1))
+	if err := os.Symlink(dotfiles, filepath.Join(config, "opencode.json")); err != nil {
+		t.Fatal(err)
+	}
+	s := &script{answers: []answer{{removeCopy, "no"}}}
+
+	run(t, env, s, doctor.Options{})
+
+	if !s.wasAsked(removeCopy + " of tracker in " + jsonc + "?") {
+		t.Errorf("questions %v, want the full path %s", s.asked, jsonc)
 	}
 }
 

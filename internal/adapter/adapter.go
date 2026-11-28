@@ -72,11 +72,13 @@ type Imported struct {
 }
 
 type Unsupported struct {
-	ItemID   library.ID
-	Name     string
-	Tool     ToolID
-	Reason   string
-	Blocking bool
+	ItemID    library.ID
+	Name      string
+	Tool      ToolID
+	Reason    string
+	Blocking  bool
+	Copy      string
+	Overrides string
 }
 
 type Adapter interface {

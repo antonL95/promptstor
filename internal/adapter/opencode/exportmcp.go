@@ -83,9 +83,10 @@ func (ex *exporter) server(it library.Item) {
 		return
 	}
 	existing := ex.servers[it.Name]
-	other, elsewhere := ex.elsewhere[it.Name]
+	defined := ex.defined[it.Name]
+	elsewhere := defined.shared
 	if elsewhere {
-		existing = other
+		existing = defined.effective
 	}
 	if ex.nested {
 		ex.report(it, reasonNested)
@@ -127,7 +128,7 @@ func (ex *exporter) server(it library.Item) {
 		return
 	}
 	if elsewhere {
-		ex.reportProvided(it, other, content, len(lost) == 0)
+		ex.reportProvided(it, defined, content, len(lost) == 0)
 		return
 	}
 	ex.add(plan.Unit{

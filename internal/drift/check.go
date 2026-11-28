@@ -277,7 +277,7 @@ func unsupportedFindings(report []adapter.Unsupported) []Finding {
 		case strings.HasPrefix(u.Reason, engine.ReasonNeedsSetup):
 			kind = KindNeedsSetup
 		}
-		findings = append(findings, Finding{Kind: kind, Tool: u.Tool, Item: u.ItemID, Name: u.Name, Detail: u.Reason})
+		findings = append(findings, Finding{Kind: kind, Tool: u.Tool, Item: u.ItemID, Name: u.Name, Detail: u.Reason, Copy: u.Copy, Overrides: u.Overrides})
 	}
 	return findings
 }

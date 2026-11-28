@@ -8,10 +8,11 @@ import (
 )
 
 const (
-	ReasonProvidedBy = "provided by "
-	ReasonDefinedIn  = "conflict: defined in "
-	ReasonOwnedCopy  = "; PromptStor's copy in %s currently overrides it"
-	reasonShadow     = ReasonDefinedIn + "%s with different content, which %s loads; not written. Change one of them or exclude the item for this tool"
+	ReasonProvidedBy  = "provided by "
+	ReasonDefinedIn   = "conflict: defined in "
+	ReasonOwnedCopy   = "; PromptStor's copy in %s currently overrides it"
+	ReasonAdoptedCopy = "; your copy in %s, which PromptStor adopted, overrides it"
+	reasonShadow      = ReasonDefinedIn + "%s with different content, which %s loads; not written. Change one of them or exclude the item for this tool"
 )
 
 func SameServer(a, b []byte) bool {
@@ -31,6 +32,11 @@ func significantFields(data []byte) (map[string]any, bool) {
 		}
 	}
 	return fields, true
+}
+
+func AdoptedCopy(reason string) bool {
+	prefix, _, _ := strings.Cut(ReasonAdoptedCopy, "%s")
+	return strings.Contains(reason, prefix)
 }
 
 func Provided(it Unsupported) bool { return strings.HasPrefix(it.Reason, ReasonProvidedBy) }

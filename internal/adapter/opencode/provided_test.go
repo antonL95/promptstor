@@ -33,6 +33,11 @@ func TestHandWrittenCopyInTheWrittenFileIsAConflict(t *testing.T) {
 	for _, u := range unsupported {
 		reasons[u.Name] = u.Reason
 	}
+	for _, u := range unsupported {
+		if u.Name == "tracker" && u.Overrides != linked(tg) {
+			t.Errorf("tracker overrides %q, want %s", u.Overrides, linked(tg))
+		}
+	}
 	if want := adapter.ShadowConflict(jsonc, adapter.OpenCode); reasons["tracker"] != want {
 		t.Errorf("tracker %q, want %q", reasons["tracker"], want)
 	}
@@ -41,6 +46,46 @@ func TestHandWrittenCopyInTheWrittenFileIsAConflict(t *testing.T) {
 	}
 	if len(units) != 0 {
 		t.Errorf("units %s", describe(tg, units))
+	}
+}
+
+func TestEffectiveCopyInTheWrittenFileThatEqualsTheLibraryIsNotAConflict(t *testing.T) {
+	tg, _, jsonc := linkedConfig(t)
+	servers := serversOf(importFrom(t, tg).Items)
+	write(t, filepath.Join(tg.Env.Home, "dotfiles", "opencode.json"), strings.Replace(linkedServers, "--verbose", "--quiet", 1))
+	write(t, jsonc, `{"mcp":{"servers":{"tracker":{"type":"local","command":["example-tracker","--verbose"],"environment":{"MODE":"readonly"}}}}}`)
+
+	units, unsupported := export(t, tg, servers...)
+
+	var tracker adapter.Unsupported
+	for _, u := range unsupported {
+		if u.Name == "tracker" {
+			tracker = u
+		}
+	}
+	if tracker.Reason != adapter.ProvidedBy(jsonc) || tracker.Overrides != linked(tg) {
+		t.Errorf("tracker %+v, want provided by %s overriding %s", tracker, jsonc, linked(tg))
+	}
+	for _, u := range units {
+		if u.Path == jsonc && u.Key == "/mcp/servers/tracker" {
+			t.Errorf("wrote a unit for a copy opencode already uses: %s", u.Content)
+		}
+	}
+}
+
+func linked(tg adapter.Target) string { return configDir(tg, "opencode.json") }
+
+func TestLaterProjectFileDecidesWhichDefinitionIsInEffect(t *testing.T) {
+	tg := emptyTarget(t, adapter.ScopeProject)
+	write(t, filepath.Join(tg.ProjectRoot, "opencode.jsonc"), `{"mcp":{"servers":{"lint":{"type":"local","command":["example-lint","--loose"]}}}}`)
+	later := filepath.Join(tg.ProjectRoot, ".opencode", "opencode.jsonc")
+	write(t, later, `{"mcp":{"servers":{"lint":{"type":"local","command":["example-lint"]}}}}`)
+
+	units, unsupported := export(t, tg, server("ps_lint", "lint", local("example-lint")))
+
+	want := []adapter.Unsupported{unsupportedFor("ps_lint", "lint", adapter.ProvidedBy(later), false)}
+	if len(units) != 0 || !reflect.DeepEqual(unsupported, want) {
+		t.Errorf("units %s unsupported %+v", describe(tg, units), unsupported)
 	}
 }
 

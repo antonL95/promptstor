@@ -5,39 +5,50 @@ import (
 	"github.com/antonL95/promptstor/internal/library"
 )
 
-func serversElsewhere(documents []document, written string) map[string]mcpEntry {
-	found := map[string]mcpEntry{}
+type serverDefinition struct {
+	effective, earlier mcpEntry
+	shared             bool
+}
+
+func serverDefinitions(documents []document, written string) map[string]serverDefinition {
+	found := map[string]serverDefinition{}
 	for _, doc := range documents {
-		if doc.path == written {
-			continue
-		}
 		entries, _ := documentServers(doc)
 		for name, entry := range entries {
-			found[name] = entry
+			d := found[name]
+			d.effective = entry
+			if doc.path != written {
+				d.shared = true
+				d.earlier = entry
+			}
+			found[name] = d
 		}
 	}
 	return found
 }
 
-func serversIn(documents []document, written string) map[string]mcpEntry {
-	for _, doc := range documents {
-		if doc.path == written {
-			entries, _ := documentServers(doc)
-			return entries
-		}
+func (ex *exporter) reportProvided(it library.Item, defined serverDefinition, content []byte, complete bool) {
+	effective := defined.effective
+	same := complete && sameJSON(content, effective.fields)
+	u := adapter.Unsupported{ItemID: it.ID, Name: it.Name, Tool: tool}
+	inWritten := effective.path == ex.l.at(jsoncName)
+	if inWritten && !sameFields(effective.fields, defined.earlier.fields) {
+		u.Overrides = defined.earlier.path
 	}
-	return nil
+	switch {
+	case inWritten && same && u.Overrides == "":
+		u.Reason = adapter.ProvidedBy(defined.earlier.path)
+	case same:
+		u.Reason = adapter.ProvidedBy(effective.path)
+	default:
+		u.Reason = adapter.ShadowConflict(effective.path, tool)
+	}
+	ex.unsupported = append(ex.unsupported, u)
 }
 
-func (ex *exporter) reportProvided(it library.Item, other mcpEntry, content []byte, complete bool) {
-	switch own, held := ex.written[it.Name]; {
-	case !complete || !sameJSON(content, other.fields):
-		ex.report(it, adapter.ShadowConflict(other.path, tool))
-	case held && !sameJSON(content, own.fields):
-		ex.report(it, adapter.ShadowConflict(own.path, tool))
-	default:
-		ex.report(it, adapter.ProvidedBy(other.path))
-	}
+func sameFields(a, b map[string]any) bool {
+	encoded, err := marshal(plain(a))
+	return err == nil && sameJSON(encoded, b)
 }
 
 func sameJSON(content []byte, fields map[string]any) bool {

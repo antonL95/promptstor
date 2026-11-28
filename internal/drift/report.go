@@ -55,12 +55,14 @@ func (k FindingKind) BlocksClean() bool {
 }
 
 type Finding struct {
-	Kind   FindingKind `json:"kind"`
-	Tool   string      `json:"tool,omitempty"`
-	Item   library.ID  `json:"item,omitempty"`
-	Name   string      `json:"name,omitempty"`
-	Path   string      `json:"path,omitempty"`
-	Detail string      `json:"detail,omitempty"`
+	Kind      FindingKind `json:"kind"`
+	Tool      string      `json:"tool,omitempty"`
+	Item      library.ID  `json:"item,omitempty"`
+	Name      string      `json:"name,omitempty"`
+	Path      string      `json:"path,omitempty"`
+	Detail    string      `json:"detail,omitempty"`
+	Copy      string      `json:"copy,omitempty"`
+	Overrides string      `json:"overrides,omitempty"`
 }
 
 type Report struct {
