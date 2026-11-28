@@ -28,10 +28,11 @@ type handEditDetailer interface {
 }
 
 type checker struct {
-	e        engine.Engine
-	targets  []adapter.Target
-	manifest manifest.Manifest
-	names    map[library.ID]string
+	e          engine.Engine
+	targets    []adapter.Target
+	manifest   manifest.Manifest
+	names      map[library.ID]string
+	protective map[library.ID]bool
 }
 
 func Check(e engine.Engine, projectRoot string) (Report, error) {
@@ -51,7 +52,7 @@ func Check(e engine.Engine, projectRoot string) (Report, error) {
 	if err != nil {
 		return Report{}, err
 	}
-	c := checker{e: e, targets: targets, manifest: m, names: map[library.ID]string{}}
+	c := checker{e: e, targets: targets, manifest: m, names: map[library.ID]string{}, protective: p.Protective}
 	for _, it := range merged.Items {
 		c.names[it.ID] = it.Name
 	}
@@ -88,7 +89,11 @@ func now(e engine.Engine) time.Time {
 
 func (c checker) change(fc plan.FileChange) ([]Finding, error) {
 	if fc.Blocked != "" {
-		return []Finding{blockedFinding(fc)}, nil
+		f := blockedFinding(fc)
+		if fc.Informational() && fc.Carries(c.protective) {
+			f.Kind = KindUnenforcedDeny
+		}
+		return []Finding{f}, nil
 	}
 	var findings []Finding
 	for _, u := range fc.Units {

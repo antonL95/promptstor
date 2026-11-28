@@ -821,14 +821,14 @@ func TestRenderTextClean(t *testing.T) {
 }
 
 func TestCleanKinds(t *testing.T) {
-	blocking := []drift.FindingKind{drift.KindDiffers, drift.KindMissing, drift.KindPending, drift.KindHandEdit, drift.KindAckRequired, drift.KindSharedConflict}
+	blocking := []drift.FindingKind{drift.KindDiffers, drift.KindMissing, drift.KindPending, drift.KindHandEdit, drift.KindAckRequired, drift.KindSharedConflict, drift.KindUnenforcedDeny}
 	for _, kind := range drift.Kinds() {
 		r := drift.Report{Findings: []drift.Finding{{Kind: kind}}}
 		if got, want := r.Clean(), !slices.Contains(blocking, kind); got != want {
 			t.Errorf("%s: clean %v, want %v", kind, got, want)
 		}
 	}
-	if len(drift.Kinds()) != 17 {
+	if len(drift.Kinds()) != 18 {
 		t.Errorf("%d kinds", len(drift.Kinds()))
 	}
 }

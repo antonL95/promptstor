@@ -98,15 +98,7 @@ func providedList(w *writer, report []adapter.Unsupported) int {
 const noteUnenforced = " (holds a deny or an edit guard that would not be enforced)"
 
 func skipped(c plan.FileChange, protective map[library.ID]bool) bool {
-	if !c.Informational() {
-		return false
-	}
-	for _, u := range c.Units {
-		if slices.ContainsFunc(u.Items, func(id library.ID) bool { return protective[id] }) {
-			return false
-		}
-	}
-	return true
+	return c.Informational() && !c.Carries(protective)
 }
 
 func blockedList(w *writer, changes []plan.FileChange, protective map[library.ID]bool) int {

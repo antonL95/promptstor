@@ -32,6 +32,7 @@ const (
 	KindUnresolvedImport FindingKind = "unresolved-import"
 	KindIgnoredFile      FindingKind = "ignored-file"
 	KindExternal         FindingKind = "external"
+	KindUnenforcedDeny   FindingKind = "unenforced-deny"
 	KindInfo             FindingKind = "info"
 )
 
@@ -41,13 +42,13 @@ func Kinds() []FindingKind {
 	return []FindingKind{
 		KindDiffers, KindOnlyIn, KindMissing, KindPending, KindHandEdit, KindUnsupported,
 		KindAckRequired, KindRuntimeGrant, KindSymlinked, KindForeign, KindNeedsSetup,
-		KindSharedConflict, KindLockViolation, KindUnresolvedImport, KindIgnoredFile, KindExternal, KindInfo,
+		KindSharedConflict, KindLockViolation, KindUnresolvedImport, KindIgnoredFile, KindExternal, KindUnenforcedDeny, KindInfo,
 	}
 }
 
 func (k FindingKind) BlocksClean() bool {
 	switch k {
-	case KindDiffers, KindMissing, KindPending, KindHandEdit, KindAckRequired, KindSharedConflict:
+	case KindDiffers, KindMissing, KindPending, KindHandEdit, KindAckRequired, KindSharedConflict, KindUnenforcedDeny:
 		return true
 	default:
 		return false

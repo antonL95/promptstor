@@ -220,6 +220,33 @@ func TestSyncFailsWhenASkippedSymlinkedFileCarriesADeny(t *testing.T) {
 	}
 }
 
+func TestDoctorCheckFailsWhenASkippedSymlinkedFileCarriesADeny(t *testing.T) {
+	for name, deny := range map[string]bool{"deny": true, "no deny": false} {
+		t.Run(name, func(t *testing.T) {
+			env := cliHome(t)
+			if deny {
+				writeFile(t, filepath.Join(env.LibraryDir(), "permissions", "no-force-push.yaml"), "promptstor:\n  id: ps_0000000000000000000000CLD2\ndescription: Block force pushes\ndeny_commands:\n  - git push --force\n")
+			}
+			linkIntoDotfiles(t, env, ".claude")
+			if synced, err := run(t, deps(env), "sync"); (err != nil) != deny {
+				t.Fatalf("setup sync: %v\n%s", err, synced)
+			}
+
+			out, err := run(t, deps(env), "doctor", "--check")
+
+			var code ExitCode
+			errors.As(err, &code)
+			flagged := strings.Contains(out, "unenforced-deny")
+			if deny && (code != 1 || !flagged) {
+				t.Errorf("exit %v, want 1 with an unenforced-deny finding:\n%s", err, out)
+			}
+			if !deny && (err != nil || flagged) {
+				t.Errorf("exit %v, want 0 without an unenforced-deny finding:\n%s", err, out)
+			}
+		})
+	}
+}
+
 func TestSyncFailsOnAHandWrittenFileBesideSymlinkedFiles(t *testing.T) {
 	env := cliHome(t)
 	linkIntoDotfiles(t, env, ".claude")
