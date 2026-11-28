@@ -79,6 +79,65 @@ func TestMCPServesOnStdioAndExitsWhenStdinCloses(t *testing.T) {
 	}
 }
 
+func TestMCPAnswersQueuedRequestsWhenStdinClosesAtOnce(t *testing.T) {
+	env := cliHome(t)
+	d := deps(env)
+	stdin, send := io.Pipe()
+	receive, stdout := io.Pipe()
+	d.Stdin = stdin
+	d.Stdout = stdout
+	cmd := NewRoot(d)
+	cmd.SetArgs([]string{"mcp"})
+	done := make(chan error, 1)
+	go func() {
+		done <- cmd.Execute()
+		_ = stdout.Close()
+	}()
+	collected := make(chan []string, 1)
+	go func() {
+		var lines []string
+		responses := bufio.NewScanner(receive)
+		for responses.Scan() {
+			lines = append(lines, responses.Text())
+		}
+		collected <- lines
+	}()
+
+	requests := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"fixture-client","version":"1"}}}` + "\n" +
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}` + "\n" +
+		`{"jsonrpc":"2.0","id":2,"method":"tools/list"}` + "\n"
+	if _, err := io.WriteString(send, requests); err != nil {
+		t.Fatal(err)
+	}
+	if err := send.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Errorf("mcp exited with %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("mcp did not exit after stdin closed")
+	}
+	lines := <-collected
+	ids := map[int]bool{}
+	for _, line := range lines {
+		var response rpcResponse
+		if err := json.Unmarshal([]byte(line), &response); err != nil {
+			t.Fatalf("response %q: %v", line, err)
+		}
+		ids[response.ID] = true
+		if response.ID == 2 && len(response.Result.Tools) == 0 {
+			t.Errorf("tools/list answered without tools: %s", line)
+		}
+	}
+	if !ids[1] || !ids[2] || len(lines) != 2 {
+		t.Errorf("responses %q, want answers to ids 1 and 2", lines)
+	}
+}
+
 func TestEngineRegistersMCPWhenEnabled(t *testing.T) {
 	for name, tc := range map[string]struct {
 		register bool

@@ -4,15 +4,10 @@ import (
 	"errors"
 	"io"
 
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/spf13/cobra"
 
 	"github.com/antonL95/promptstor/internal/mcpserver"
 )
-
-type nopWriteCloser struct{ io.Writer }
-
-func (nopWriteCloser) Close() error { return nil }
 
 func newMCPCommand(d Deps) *cobra.Command {
 	return &cobra.Command{
@@ -24,8 +19,9 @@ func newMCPCommand(d Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			transport := &mcp.IOTransport{Reader: io.NopCloser(cmd.InOrStdin()), Writer: nopWriteCloser{cmd.OutOrStdout()}}
-			err = mcpserver.New(e, d.runIn).Run(cmd.Context(), transport)
+			ctx := cmd.Context()
+			transport := mcpserver.StdioTransport(ctx, cmd.InOrStdin(), cmd.OutOrStdout())
+			err = mcpserver.New(e, d.runIn).Run(ctx, transport)
 			if errors.Is(err, io.EOF) {
 				return nil
 			}
