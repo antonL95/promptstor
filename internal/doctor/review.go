@@ -31,6 +31,7 @@ type staged struct {
 	release      []library.ID
 	overwrite    []plan.UnitRef
 	releaseUnits []plan.UnitRef
+	variables    *variableNamer
 	kept         policy.KeptCopies
 	keptChanged  bool
 }

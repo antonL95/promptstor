@@ -746,13 +746,13 @@ func TestKeepingAServerEditWithASecretMovesItToAReference(t *testing.T) {
 
 	out, code := run(t, env, s, doctor.Options{})
 
-	if code != 0 || !strings.Contains(out, "moved to a reference") || !strings.Contains(out, "API_TOKEN") {
+	if code != 0 || !strings.Contains(out, "moved to a reference") || !strings.Contains(out, "TRACKER_API_TOKEN") {
 		t.Errorf("exit %d, want the reference explained:\n%s", code, out)
 	}
 	if strings.Contains(out, "fixture-literal-value-0006") || strings.Contains(read(t, state), "fixture-literal-value-0006") {
 		t.Errorf("the literal is still printed or on disk:\n%s\n%s", out, read(t, state))
 	}
-	if !strings.Contains(read(t, state), "${API_TOKEN}") {
+	if !strings.Contains(read(t, state), "${TRACKER_API_TOKEN}") {
 		t.Errorf("the file does not use the reference:\n%s", read(t, state))
 	}
 	var tracker library.Item
@@ -761,11 +761,45 @@ func TestKeepingAServerEditWithASecretMovesItToAReference(t *testing.T) {
 			tracker = it
 		}
 	}
-	if tracker.MCP == nil || tracker.MCP.Env["API_TOKEN"].Ref != "env:API_TOKEN" {
+	if tracker.MCP == nil || tracker.MCP.Env["API_TOKEN"].Ref != "env:TRACKER_API_TOKEN" {
 		t.Errorf("library server %+v", tracker.MCP)
 	}
 	if edits := findings(checkReport(t, env), drift.KindHandEdit); len(edits) > 0 {
 		t.Errorf("still edited by hand: %v", edits)
+	}
+}
+
+func TestMovedHeaderSecretsGetAVariablePerServer(t *testing.T) {
+	env := fixtureHome(t)
+	state := filepath.Join(env.Home, ".claude.json")
+	write(t, state, `{"mcpServers": {`+
+		`"tracker": {"type": "http", "url": "https://tracker.example.com/mcp"}, `+
+		`"docs": {"type": "http", "url": "https://docs.example.com/mcp"}, `+
+		`"other": {"type": "stdio", "command": "example-other", "env": {"TOKEN": "${TRACKER_AUTHORIZATION}"}}}}`+"\n")
+	firstRun(t, env, answer{keepInSync, "claude-code,codex"})
+	edited := read(t, state)
+	for _, host := range []string{"tracker", "docs"} {
+		edited = strings.Replace(edited, `"url": "https://`+host+`.example.com/mcp"`, `"url": "https://`+host+`.example.com/mcp", "headers": {"Authorization": "Bearer fixture-`+host+`-0007"}`, 1)
+	}
+	write(t, state, edited)
+	s := &script{answers: []answer{{handEdited, "Keep the hand edit (pull it into the library)"}, {syncNow, "yes"}}}
+
+	out, _ := run(t, env, s, doctor.Options{})
+
+	refs := map[string]string{}
+	for _, it := range libraryItems(t, env) {
+		if it.Kind == library.KindMCP && it.MCP != nil {
+			refs[it.Name] = it.MCP.Headers["Authorization"].Ref
+		}
+	}
+	if refs["tracker"] != "env:TRACKER_AUTHORIZATION_2" || refs["docs"] != "env:DOCS_AUTHORIZATION" {
+		t.Errorf("references %v:\n%s", refs, out)
+	}
+	if !strings.Contains(out, "holds the whole header value") {
+		t.Errorf("no note that the variable holds the whole header value:\n%s", out)
+	}
+	if strings.Contains(out, "fixture-tracker-0007") || strings.Contains(read(t, state), "fixture-docs-0007") {
+		t.Errorf("a literal was printed or left on disk:\n%s", out)
 	}
 }
 
