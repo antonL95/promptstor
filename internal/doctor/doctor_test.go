@@ -733,6 +733,42 @@ func TestKeepingAHandEditWithASecretAsksFirst(t *testing.T) {
 	}
 }
 
+func TestKeepingAServerEditWithASecretMovesItToAReference(t *testing.T) {
+	env := fixtureHome(t)
+	state := filepath.Join(env.Home, ".claude.json")
+	write(t, state, `{"mcpServers": {"tracker": {"type": "stdio", "command": "example-tracker", "args": ["--verbose"]}}}`+"\n")
+	firstRun(t, env, answer{keepInSync, "claude-code,codex"})
+	write(t, state, strings.Replace(read(t, state), `"args": ["--verbose"]`, `"args": ["--verbose"], "env": {"API_TOKEN": "fixture-literal-value-0006"}`, 1))
+	if !strings.Contains(read(t, state), "fixture-literal-value-0006") {
+		t.Fatalf("setup: %s", read(t, state))
+	}
+	s := &script{answers: []answer{{handEdited, "Keep the hand edit (pull it into the library)"}, {syncNow, "yes"}}}
+
+	out, code := run(t, env, s, doctor.Options{})
+
+	if code != 0 || !strings.Contains(out, "moved to a reference") || !strings.Contains(out, "API_TOKEN") {
+		t.Errorf("exit %d, want the reference explained:\n%s", code, out)
+	}
+	if strings.Contains(out, "fixture-literal-value-0006") || strings.Contains(read(t, state), "fixture-literal-value-0006") {
+		t.Errorf("the literal is still printed or on disk:\n%s\n%s", out, read(t, state))
+	}
+	if !strings.Contains(read(t, state), "${API_TOKEN}") {
+		t.Errorf("the file does not use the reference:\n%s", read(t, state))
+	}
+	var tracker library.Item
+	for _, it := range libraryItems(t, env) {
+		if it.Kind == library.KindMCP && it.Name == "tracker" {
+			tracker = it
+		}
+	}
+	if tracker.MCP == nil || tracker.MCP.Env["API_TOKEN"].Ref != "env:API_TOKEN" {
+		t.Errorf("library server %+v", tracker.MCP)
+	}
+	if edits := findings(checkReport(t, env), drift.KindHandEdit); len(edits) > 0 {
+		t.Errorf("still edited by hand: %v", edits)
+	}
+}
+
 func TestKeepingASkillFileWithASecretAsksFirst(t *testing.T) {
 	env := fixtureHome(t)
 	firstRun(t, env)
