@@ -9,6 +9,7 @@ import (
 
 	"github.com/antonL95/promptstor/internal/adapter"
 	"github.com/antonL95/promptstor/internal/engine"
+	"github.com/antonL95/promptstor/internal/library"
 	"github.com/antonL95/promptstor/internal/plan"
 )
 
@@ -39,8 +40,8 @@ func Plan(out io.Writer, p engine.Plan, opt Options) (int, error) {
 			}
 		}
 	}
-	blocked := blockedList(w, p.Changes)
-	skippedList(w, p.Changes, opt.Verbose)
+	blocked := blockedList(w, p.Changes, p.Protective)
+	skippedList(w, p.Changes, p.Protective, opt.Verbose)
 	if len(p.Violations) > 0 {
 		w.printf("locked:\n")
 		for _, v := range p.Violations {
@@ -91,26 +92,44 @@ func providedList(w *writer, report []adapter.Unsupported) int {
 	return conflicts
 }
 
-func blockedList(w *writer, changes []plan.FileChange) int {
+const noteUnenforced = " (holds a deny or an edit guard that would not be enforced)"
+
+func skipped(c plan.FileChange, protective map[library.ID]bool) bool {
+	if !c.Informational() {
+		return false
+	}
+	for _, u := range c.Units {
+		if slices.ContainsFunc(u.Items, func(id library.ID) bool { return protective[id] }) {
+			return false
+		}
+	}
+	return true
+}
+
+func blockedList(w *writer, changes []plan.FileChange, protective map[library.ID]bool) int {
 	blocked := 0
 	for _, c := range changes {
-		if c.Blocked == "" || c.Informational() {
+		if c.Blocked == "" || skipped(c, protective) {
 			continue
 		}
 		if blocked == 0 {
 			w.printf("blocked:\n")
 		}
 		blocked++
-		w.printf("  %s: %s\n", c.Path, c.Blocked)
+		suffix := ""
+		if c.Informational() {
+			suffix = noteUnenforced
+		}
+		w.printf("  %s: %s%s\n", c.Path, c.Blocked, suffix)
 	}
 	return blocked
 }
 
-func skippedList(w *writer, changes []plan.FileChange, verbose bool) {
+func skippedList(w *writer, changes []plan.FileChange, protective map[library.ID]bool, verbose bool) {
 	var symlinked, external []plan.FileChange
 	for _, c := range changes {
 		switch {
-		case !c.Informational():
+		case !skipped(c, protective):
 		case strings.HasPrefix(c.Blocked, plan.ReasonExternal):
 			external = append(external, c)
 		default:

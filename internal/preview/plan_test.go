@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/antonL95/promptstor/internal/engine"
+	"github.com/antonL95/promptstor/internal/library"
 	"github.com/antonL95/promptstor/internal/manifest"
 	"github.com/antonL95/promptstor/internal/plan"
 )
@@ -86,6 +87,30 @@ func TestSymlinkedAndExternalFilesAreSummarisedAndDoNotFail(t *testing.T) {
 	}
 	if failing != 1 {
 		t.Errorf("failing count %d, want only the unmanaged file", failing)
+	}
+}
+
+func TestSkippedFileCarryingADenyStillFails(t *testing.T) {
+	changes := []plan.FileChange{
+		{Path: "/x/.claude/settings.json", Blocked: "symlinked -> dotfiles/settings.json", Units: []plan.Unit{{Kind: manifest.UnitJSONElement, Key: "/permissions/deny@=Bash(rm -rf *)", Items: []library.ID{"ps_deny"}}}},
+		{Path: "/x/.claude/skills/a/SKILL.md", Blocked: "symlinked -> dotfiles/skills/a/SKILL.md", Units: []plan.Unit{{Kind: manifest.UnitFile, Items: []library.ID{"ps_skill"}}}},
+	}
+	var out bytes.Buffer
+
+	failing, err := Plan(&out, engine.Plan{Changes: changes, Protective: map[library.ID]bool{"ps_deny": true}}, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := "blocked:\n" +
+		"  /x/.claude/settings.json: symlinked -> dotfiles/settings.json (holds a deny or an edit guard that would not be enforced)\n" +
+		"skipped 1 symlinked file (see --verbose)\n" +
+		"0 files to change, 1 blocked, 0 unsupported\n"
+	if out.String() != want {
+		t.Errorf("got\n%s\nwant\n%s", out.String(), want)
+	}
+	if failing != 1 {
+		t.Errorf("failing count %d, want 1", failing)
 	}
 }
 

@@ -45,6 +45,7 @@ type Plan struct {
 	Unsupported []adapter.Unsupported
 	Violations  []library.Violation
 	LibraryHash string
+	Protective  map[library.ID]bool
 }
 
 var scopeLayers = map[adapter.Scope][]library.Layer{
@@ -190,7 +191,18 @@ func (e Engine) plan(projectRoot string, opt plan.Options) (Plan, manifest.Manif
 		Unsupported: d.report(),
 		Violations:  lib.violations,
 		LibraryHash: lib.full.Hash(),
+		Protective:  protective(lib.full.Items),
 	}, m, nil
+}
+
+func protective(items []library.Item) map[library.ID]bool {
+	ids := map[library.ID]bool{}
+	for _, it := range items {
+		if it.Kind == library.KindPermission || library.IsEditGuard(it) {
+			ids[it.ID] = true
+		}
+	}
+	return ids
 }
 
 func (e Engine) adapterFor(tool string) (adapter.Adapter, error) {

@@ -179,6 +179,22 @@ func TestSyncSymlinkedToolFilesAreSkippedWithoutFailing(t *testing.T) {
 	}
 }
 
+func TestSyncFailsWhenASkippedSymlinkedFileCarriesADeny(t *testing.T) {
+	env := cliHome(t)
+	writeFile(t, filepath.Join(env.LibraryDir(), "permissions", "no-force-push.yaml"), "promptstor:\n  id: ps_0000000000000000000000CLD1\ndescription: Block force pushes\ndeny_commands:\n  - git push --force\n")
+	linkIntoDotfiles(t, env, ".claude")
+
+	out, err := run(t, deps(env), "sync")
+
+	if err == nil {
+		t.Errorf("sync exited zero while a deny was not written:\n%s", out)
+	}
+	settings := filepath.Join(env.Home, ".claude", "settings.json")
+	if !strings.Contains(out, "blocked:\n  "+settings+": symlinked") || !strings.Contains(out, "would not be enforced") {
+		t.Errorf("settings.json not printed as blocked:\n%s", out)
+	}
+}
+
 func TestSyncFailsOnAHandWrittenFileBesideSymlinkedFiles(t *testing.T) {
 	env := cliHome(t)
 	linkIntoDotfiles(t, env, ".claude")
