@@ -37,6 +37,7 @@ type Engine struct {
 	Builtins []library.Item
 	Notices  []adapter.Unsupported
 	Warn     func(error)
+	Release  []library.ID
 }
 
 type Plan struct {

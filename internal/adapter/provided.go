@@ -10,6 +10,7 @@ import (
 const (
 	ReasonProvidedBy = "provided by "
 	ReasonDefinedIn  = "conflict: defined in "
+	ReasonOwnedCopy  = "; PromptStor's copy in %s currently overrides it"
 	reasonShadow     = ReasonDefinedIn + "%s with different content, which %s loads; not written. Change one of them or exclude the item for this tool"
 )
 

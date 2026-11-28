@@ -3,7 +3,9 @@ package doctor
 import (
 	"fmt"
 	"slices"
+	"strings"
 
+	"github.com/antonL95/promptstor/internal/adapter"
 	"github.com/antonL95/promptstor/internal/drift"
 	"github.com/antonL95/promptstor/internal/library"
 	"github.com/antonL95/promptstor/internal/plan"
@@ -12,13 +14,14 @@ import (
 )
 
 const (
-	questionHandEdit = "%s was changed outside PromptStor (%s). What should happen?"
-	questionGrant    = "Promote runtime grant %s (%s, %s) into the library?"
-	questionAck      = "Acknowledge %s for %s (%s)?"
-	questionSync     = "Sync now?"
-	handLeave        = "leave it"
-	handPull         = "pull into the library"
-	handOverwrite    = "overwrite with the library"
+	questionHandEdit   = "%s was changed outside PromptStor (%s). What should happen?"
+	questionGrant      = "Promote runtime grant %s (%s, %s) into the library?"
+	questionAck        = "Acknowledge %s for %s (%s)?"
+	questionSync       = "Sync now?"
+	questionRemoveCopy = "Remove PromptStor's copy of %s in %s? It overrides a different version that %s loads first, and a snapshot is taken before it is removed."
+	handLeave          = "leave it"
+	handPull           = "pull into the library"
+	handOverwrite      = "overwrite with the library"
 )
 
 var handEditOptions = []string{handLeave, handPull, handOverwrite}
@@ -29,6 +32,7 @@ type staged struct {
 	acks       policy.Acks
 	ackChanged bool
 	unresolved int
+	release    []library.ID
 }
 
 type stagedItem struct {
@@ -37,7 +41,7 @@ type stagedItem struct {
 }
 
 func (s staged) empty() bool {
-	return len(s.items) == 0 && len(s.grants) == 0 && !s.ackChanged
+	return len(s.items) == 0 && len(s.grants) == 0 && !s.ackChanged && len(s.release) == 0
 }
 
 func (d *doctor) review() (int, error) {
@@ -76,6 +80,7 @@ func (d *doctor) review() (int, error) {
 	}
 	e := d.e
 	e.Acks = s.acks
+	e.Release = s.release
 	p, err := e.Plan(d.opt.Project, plan.Options{})
 	if err != nil {
 		return 0, err
@@ -146,8 +151,30 @@ func (d *doctor) resolve(f drift.Finding, s *staged) error {
 		if ok {
 			return d.acknowledge(f, s)
 		}
+	case drift.KindSharedConflict:
+		copyPath, owned := ownedCopy(f.Detail)
+		if !owned {
+			return nil
+		}
+		ok, err := d.p.Confirm(fmt.Sprintf(questionRemoveCopy, f.Name, copyPath, f.Tool), true)
+		if err != nil {
+			return err
+		}
+		if ok {
+			s.release = append(s.release, f.Item)
+		}
 	}
 	return nil
+}
+
+func ownedCopy(detail string) (string, bool) {
+	prefix, _, _ := strings.Cut(adapter.ReasonOwnedCopy, "%s")
+	_, rest, found := strings.Cut(detail, prefix)
+	if !found {
+		return "", false
+	}
+	path, _, _ := strings.Cut(rest, " ")
+	return path, path != ""
 }
 
 func (d *doctor) acknowledge(f drift.Finding, s *staged) error {

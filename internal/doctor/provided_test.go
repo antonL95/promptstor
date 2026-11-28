@@ -1,11 +1,13 @@
 package doctor_test
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/antonL95/promptstor/internal/backup"
 	"github.com/antonL95/promptstor/internal/doctor"
 	"github.com/antonL95/promptstor/internal/paths"
 )
@@ -58,6 +60,89 @@ func TestFirstRunWritesNoShadowCopyOfServersOpencodeAlreadyLoads(t *testing.T) {
 	check, code := run(t, env, &script{}, doctor.Options{Check: true})
 	if code != 0 {
 		t.Errorf("doctor --check exit %d:\n%s", code, check)
+	}
+}
+
+const removeCopy = "Remove PromptStor's copy"
+
+func listSnapshots(t *testing.T, env paths.Env) []backup.Snapshot {
+	t.Helper()
+	snaps, err := backup.Store{Env: env}.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return snaps
+}
+
+func ownedShadowCopy(t *testing.T) (paths.Env, string, string) {
+	t.Helper()
+	env := fixtureHome(t)
+	config := filepath.Join(env.Home, ".config", "opencode")
+	jsonc := filepath.Join(config, "opencode.jsonc")
+	if err := os.MkdirAll(config, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(jsonc, []byte("{\n  \"$schema\": \"https://opencode.ai/config.json\"\n}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	claudeState := `{"mcpServers":{"tracker":{"type":"stdio","command":"example-tracker","args":["--verbose"],"env":{"MODE":"readonly"}}}}`
+	if err := os.WriteFile(filepath.Join(env.Home, ".claude.json"), []byte(claudeState), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	firstRun(t, env, answer{keepInSync, "claude-code,codex,opencode"}, answer{`Share MCP server "tracker"`, "yes"})
+	if !strings.Contains(read(t, jsonc), "example-tracker") {
+		t.Fatalf("setup: tracker not owned in opencode.jsonc:\n%s", read(t, jsonc))
+	}
+	dotfiles := filepath.Join(env.Home, "dotfiles", "opencode.json")
+	if err := os.MkdirAll(filepath.Dir(dotfiles), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dotfiles, []byte(strings.Replace(dotfilesServers, "--verbose", "--quiet", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	linked := filepath.Join(config, "opencode.json")
+	if err := os.Symlink(dotfiles, linked); err != nil {
+		t.Fatal(err)
+	}
+	return env, linked, jsonc
+}
+
+func TestConflictNamesTheOwnedCopyThatOverridesTheOtherFile(t *testing.T) {
+	env, linked, jsonc := ownedShadowCopy(t)
+
+	check, code := run(t, env, &script{}, doctor.Options{Check: true})
+
+	if code != 1 || !strings.Contains(check, "conflict: defined in "+linked) || !strings.Contains(check, "PromptStor's copy in "+jsonc+" currently overrides it") {
+		t.Errorf("doctor --check exit %d:\n%s", code, check)
+	}
+}
+
+func TestDoctorRemovesTheOwnedShadowCopy(t *testing.T) {
+	for name, c := range map[string]struct {
+		prompter func() doctor.Prompter
+		removed  bool
+	}{
+		"yes":    {prompter: func() doctor.Prompter { return doctor.LinePrompter(strings.NewReader(""), io.Discard, false, true) }, removed: true},
+		"keep":   {prompter: func() doctor.Prompter { return &script{answers: []answer{{removeCopy, "no"}, {syncNow, "yes"}}} }},
+		"accept": {prompter: func() doctor.Prompter { return &script{answers: []answer{{removeCopy, "yes"}, {syncNow, "yes"}}} }, removed: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env, linked, jsonc := ownedShadowCopy(t)
+			dotfiles := read(t, linked)
+			snapshots := len(listSnapshots(t, env))
+
+			out, _ := run(t, env, c.prompter(), doctor.Options{Yes: name == "yes"})
+
+			if got := !strings.Contains(read(t, jsonc), "example-tracker"); got != c.removed {
+				t.Errorf("copy removed %v, want %v:\n%s\n%s", got, c.removed, read(t, jsonc), out)
+			}
+			if read(t, linked) != dotfiles {
+				t.Errorf("the dotfiles file changed:\n%s", read(t, linked))
+			}
+			if c.removed && len(listSnapshots(t, env)) <= snapshots {
+				t.Error("no snapshot was taken before removing the copy")
+			}
+		})
 	}
 }
 

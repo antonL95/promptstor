@@ -67,6 +67,7 @@ func (e Engine) export(t adapter.Target, a adapter.Adapter, items []library.Item
 			x.held[u.ItemID] = true
 		}
 	}
+	e.releaseShadowCopies(&x, m)
 	units = slices.DeleteFunc(units, x.withholds)
 	for i := range units {
 		if slices.ContainsFunc(units[i].Items, func(id library.ID) bool { return x.secret[id] }) {
@@ -74,6 +75,23 @@ func (e Engine) export(t adapter.Target, a adapter.Adapter, items []library.Item
 		}
 	}
 	return exported{units: units, unsupported: x.unsupported, keep: x.kept(m)}, nil
+}
+
+func (e Engine) releaseShadowCopies(x *toolExport, m manifest.Manifest) {
+	for i, u := range x.unsupported {
+		if !adapter.IsShadowConflict(u) || !x.held[u.ItemID] {
+			continue
+		}
+		owned := slices.IndexFunc(m.ForTool(x.tool), func(entry manifest.Entry) bool { return slices.Contains(entry.Items, u.ItemID) })
+		if owned < 0 {
+			continue
+		}
+		if slices.Contains(e.Release, u.ItemID) {
+			delete(x.held, u.ItemID)
+			continue
+		}
+		x.unsupported[i].Reason += fmt.Sprintf(adapter.ReasonOwnedCopy, m.ForTool(x.tool)[owned].Path)
+	}
 }
 
 func (x *toolExport) report(u adapter.Unsupported) {
