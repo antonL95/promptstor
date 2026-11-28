@@ -89,7 +89,11 @@ func (e Engine) releaseShadowCopies(x *toolExport, m manifest.Manifest) {
 			continue
 		}
 		owned := entries[at]
-		if u.Overrides != "" && (!shadowing || !owned.Adopted) {
+		switch {
+		case u.Overrides == "" || shadowing && owned.Adopted:
+		case u.OverridesMatch:
+			u.Reason = adapter.StaleCopy(owned.Path, x.tool, u.Overrides)
+		default:
 			u.Reason = adapter.ShadowConflict(u.Overrides, x.tool)
 		}
 		released := slices.Contains(e.Release, u.ItemID)

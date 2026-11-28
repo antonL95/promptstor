@@ -13,6 +13,7 @@ const (
 	ReasonOwnedCopy   = "; PromptStor's copy in %s currently overrides it"
 	ReasonAdoptedCopy = "; your copy in %s, which PromptStor adopted, overrides it"
 	reasonShadow      = ReasonDefinedIn + "%s with different content, which %s loads; not written. Change one of them or exclude the item for this tool"
+	reasonStaleCopy   = ReasonDefinedIn + "%s with different content, which %s loads; it overrides %s, which matches the library"
 )
 
 func SameServer(a, b []byte) bool {
@@ -50,3 +51,7 @@ func ProvidedOver(path, overrides string) string {
 }
 
 func ShadowConflict(path string, tool ToolID) string { return fmt.Sprintf(reasonShadow, path, tool) }
+
+func StaleCopy(copyPath string, tool ToolID, overrides string) string {
+	return fmt.Sprintf(reasonStaleCopy, copyPath, tool, overrides)
+}

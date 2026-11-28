@@ -141,6 +141,23 @@ func TestOwnedCopyThatDiffersNamesTheFileItOverrides(t *testing.T) {
 	}
 }
 
+func TestStaleOwnedCopyIsBlamedWhenTheOverriddenFileMatchesTheLibrary(t *testing.T) {
+	env, linked, jsonc := ownedShadowCopy(t)
+	dotfiles, err := filepath.EvalSymlinks(linked)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, dotfiles, dotfilesServers)
+	write(t, jsonc, strings.Replace(read(t, jsonc), "--verbose", "--quiet", 1))
+
+	check, code := run(t, env, &script{}, doctor.Options{Check: true})
+
+	want := "conflict: defined in " + jsonc + " with different content, which opencode loads; it overrides " + linked + ", which matches the library"
+	if code != 1 || !strings.Contains(check, want) || strings.Contains(check, "conflict: defined in "+linked+" with") || !strings.Contains(check, "PromptStor's copy in "+jsonc) {
+		t.Errorf("doctor --check exit %d, want %q:\n%s", code, want, check)
+	}
+}
+
 func TestDoctorRemovesTheOwnedShadowCopy(t *testing.T) {
 	for name, c := range map[string]struct {
 		prompter func() doctor.Prompter

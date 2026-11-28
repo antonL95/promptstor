@@ -3,6 +3,7 @@ package opencode
 import (
 	"github.com/antonL95/promptstor/internal/adapter"
 	"github.com/antonL95/promptstor/internal/library"
+	"github.com/antonL95/promptstor/internal/manifest"
 )
 
 type serverDefinition struct {
@@ -34,6 +35,8 @@ func (ex *exporter) reportProvided(it library.Item, defined serverDefinition, co
 	inWritten := effective.path == ex.l.at(jsoncName)
 	if inWritten && !sameFields(effective.fields, defined.earlier.fields) {
 		u.Overrides = defined.earlier.path
+		u.OverridesMatch = complete && sameJSON(content, defined.earlier.fields)
+		u.OverridesHash = definitionHash(defined.earlier.fields)
 	}
 	switch {
 	case inWritten && same && u.Overrides == "":
@@ -46,6 +49,18 @@ func (ex *exporter) reportProvided(it library.Item, defined serverDefinition, co
 		u.Reason = adapter.ShadowConflict(effective.path, tool)
 	}
 	ex.unsupported = append(ex.unsupported, u)
+}
+
+func definitionHash(fields map[string]any) string {
+	encoded, err := marshal(plain(fields))
+	if err != nil {
+		return ""
+	}
+	hash, err := manifest.Hash(manifest.UnitJSON, encoded)
+	if err != nil {
+		return ""
+	}
+	return hash
 }
 
 func sameFields(a, b map[string]any) bool {
