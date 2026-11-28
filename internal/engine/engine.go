@@ -48,6 +48,7 @@ type Plan struct {
 	Violations  []library.Violation
 	LibraryHash string
 	Protective  map[library.ID]bool
+	Hidden      map[library.ID]bool
 }
 
 var scopeLayers = map[adapter.Scope][]library.Layer{
@@ -196,7 +197,18 @@ func (e Engine) plan(projectRoot string, opt plan.Options) (Plan, manifest.Manif
 		Violations:  lib.violations,
 		LibraryHash: lib.full.Hash(),
 		Protective:  protective(lib.full.Items),
+		Hidden:      hidden(lib.full.Items),
 	}, m, nil
+}
+
+func hidden(items []library.Item) map[library.ID]bool {
+	ids := map[library.ID]bool{}
+	for _, it := range items {
+		if secrets.TextHoldsLiteral(it.Body) {
+			ids[it.ID] = true
+		}
+	}
+	return ids
 }
 
 func protective(items []library.Item) map[library.ID]bool {

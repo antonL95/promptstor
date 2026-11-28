@@ -33,6 +33,7 @@ const (
 	applyChanges   = "Apply these changes"
 	syncNow        = "Sync now"
 	handEdited     = "changed outside PromptStor"
+	keepSecret     = "Keep it anyway?"
 	promoteGrant   = "Promote runtime grant"
 	acknowledge    = "Acknowledge"
 	editGuards     = "edit guards"
@@ -679,6 +680,42 @@ func TestHandEditedFileBeingRemovedIsKeptOrRemovedOnRequest(t *testing.T) {
 			}
 			if edits := findings(checkReport(t, env), drift.KindHandEdit); len(edits) > 0 {
 				t.Errorf("still reported as edited by hand: %v", edits)
+			}
+		})
+	}
+}
+
+func TestKeepingAHandEditWithASecretAsksFirst(t *testing.T) {
+	const secretLine = "Use API_TOKEN=fixture-literal-value-0000 for the staging checks."
+	for name, keep := range map[string]bool{"declined": false, "accepted": true} {
+		t.Run(name, func(t *testing.T) {
+			env := fixtureHome(t)
+			firstRun(t, env)
+			edited := strings.Replace(read(t, claudeMD(env)), "Run the full test suite before every commit.", "Run the full test suite before every commit.\n"+secretLine, 1)
+			write(t, claudeMD(env), edited)
+			reply := "no"
+			if keep {
+				reply = "yes"
+			}
+			s := &script{answers: []answer{{handEdited, "Keep the hand edit (pull it into the library)"}, {keepSecret, reply}, {syncNow, "yes"}}}
+
+			out, code := run(t, env, s, doctor.Options{})
+
+			if !s.wasAsked(keepSecret) || !strings.Contains(out, "looks like it holds a secret") {
+				t.Fatalf("no secret warning or question: %v\n%s", s.asked, out)
+			}
+			if strings.Contains(out, "fixture-literal-value-0000") {
+				t.Errorf("the secret value was printed:\n%s", out)
+			}
+			testing, _ := libraryItem(t, env, library.KindRule, "Testing")
+			if pulled := strings.Contains(testing.Body, "API_TOKEN"); pulled != keep {
+				t.Errorf("pulled %v, want %v (exit %d)", pulled, keep, code)
+			}
+			if !keep && code != 1 {
+				t.Errorf("declined keep exit %d, want 1 with the block left in place", code)
+			}
+			if read(t, claudeMD(env)) != edited {
+				t.Errorf("the hand edited file changed:\n%s", read(t, claudeMD(env)))
 			}
 		})
 	}

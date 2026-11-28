@@ -35,7 +35,11 @@ func Plan(out io.Writer, p engine.Plan, opt Options) (int, error) {
 			if c.EditedByHand {
 				w.printf("deleting a file edited by hand: %s\n", c.Path)
 			}
-			if opt.Diffs {
+			switch {
+			case !opt.Diffs:
+			case c.Carries(p.Hidden):
+				w.printf("--- %s\n+++ %s\n%s", c.Path, c.Path, secretNotShown)
+			default:
 				w.printf("%s", Change(c))
 			}
 		}

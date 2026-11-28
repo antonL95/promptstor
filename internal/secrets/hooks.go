@@ -45,6 +45,15 @@ func HoldsLiteral(native any) bool {
 	return false
 }
 
+func TextHoldsLiteral(text string) bool {
+	for line := range strings.Lines(text) {
+		if commandHoldsLiteral(strings.TrimSpace(line)) {
+			return true
+		}
+	}
+	return false
+}
+
 func commandHoldsLiteral(command string) bool {
 	expanded := expandShell(command)
 	for _, match := range bearerToken.FindAllStringSubmatch(expanded, -1) {
