@@ -77,6 +77,8 @@ func (e Env) ManifestPath() string { return e.statePath("manifest.json") }
 
 func (e Env) AcksPath() string { return e.statePath("acks.json") }
 
+func (e Env) KeptCopiesPath() string { return e.statePath("kept-copies.json") }
+
 func (e Env) LastCheckPath() string { return e.statePath("last-check.json") }
 
 func (e Env) LockPath() string { return e.statePath("lock") }

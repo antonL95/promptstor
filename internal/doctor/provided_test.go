@@ -141,6 +141,59 @@ func TestOwnedCopyThatDiffersNamesTheFileItOverrides(t *testing.T) {
 	}
 }
 
+func TestDoctorRemembersANoToStopManaging(t *testing.T) {
+	env, linked, jsonc := adoptedCopyBesideDotfiles(t)
+	question := stopManaging + " tracker in " + jsonc
+
+	first := &script{answers: []answer{{stopManaging, "no"}}}
+	run(t, env, first, doctor.Options{})
+	if !first.wasAsked(question) {
+		t.Fatalf("questions %v", first.asked)
+	}
+	info, err := os.Stat(env.KeptCopiesPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Errorf("mode %v, want 0600", info.Mode().Perm())
+	}
+
+	second := &script{}
+	run(t, env, second, doctor.Options{})
+	if second.wasAsked(question) {
+		t.Errorf("asked again after a remembered no: %v", second.asked)
+	}
+	if !managesTracker(t, env, jsonc) {
+		t.Error("the copy is no longer managed")
+	}
+
+	dotfiles, err := filepath.EvalSymlinks(linked)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, dotfiles, strings.Replace(dotfilesServers, "--verbose", "--debug", 1))
+	third := &script{}
+	run(t, env, third, doctor.Options{})
+	if !third.wasAsked(question) {
+		t.Errorf("not asked again after the overridden definition changed: %v", third.asked)
+	}
+}
+
+func TestYesDoesNotRememberANoToStopManaging(t *testing.T) {
+	env, _, jsonc := adoptedCopyBesideDotfiles(t)
+
+	run(t, env, doctor.LinePrompter(strings.NewReader(""), io.Discard, false, true), doctor.Options{Yes: true})
+
+	if _, err := os.Stat(env.KeptCopiesPath()); !os.IsNotExist(err) {
+		t.Errorf("--yes recorded a decision: %v", err)
+	}
+	later := &script{}
+	run(t, env, later, doctor.Options{})
+	if !later.wasAsked(stopManaging + " tracker in " + jsonc) {
+		t.Errorf("not asked after a --yes run: %v", later.asked)
+	}
+}
+
 func TestStaleOwnedCopyIsBlamedWhenTheOverriddenFileMatchesTheLibrary(t *testing.T) {
 	env, linked, jsonc := ownedShadowCopy(t)
 	dotfiles, err := filepath.EvalSymlinks(linked)

@@ -101,6 +101,7 @@ func TestPathMethods(t *testing.T) {
 		{"StateDir", env.StateDir(), "/s/promptstor"},
 		{"ManifestPath", env.ManifestPath(), "/s/promptstor/manifest.json"},
 		{"AcksPath", env.AcksPath(), "/s/promptstor/acks.json"},
+		{"KeptCopiesPath", env.KeptCopiesPath(), "/s/promptstor/kept-copies.json"},
 		{"LastCheckPath", env.LastCheckPath(), "/s/promptstor/last-check.json"},
 		{"LockPath", env.LockPath(), "/s/promptstor/lock"},
 		{"BackupDir", env.BackupDir(), "/s/promptstor/backups"},

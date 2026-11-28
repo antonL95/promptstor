@@ -29,12 +29,14 @@ const (
 var handEditOptions = []string{handLeave, handPull, handOverwrite}
 
 type staged struct {
-	items      []stagedItem
-	grants     []drift.Finding
-	acks       policy.Acks
-	ackChanged bool
-	unresolved int
-	release    []library.ID
+	items       []stagedItem
+	grants      []drift.Finding
+	acks        policy.Acks
+	ackChanged  bool
+	unresolved  int
+	release     []library.ID
+	kept        policy.KeptCopies
+	keptChanged bool
 }
 
 type stagedItem struct {
@@ -55,9 +57,18 @@ func (d *doctor) review() (int, error) {
 		return 0, err
 	}
 	d.reportNotes(r)
-	s := staged{acks: policy.Acks{List: slices.Clone(d.e.Acks.List)}}
+	kept, err := policy.LoadKeptCopies(d.e.Env.KeptCopiesPath())
+	if err != nil {
+		return 0, err
+	}
+	s := staged{acks: policy.Acks{List: slices.Clone(d.e.Acks.List)}, kept: kept}
 	for _, f := range r.Findings {
 		if err := d.resolve(f, &s); err != nil {
+			return 0, err
+		}
+	}
+	if s.keptChanged && !d.opt.DryRun {
+		if err := s.kept.Save(d.e.Env.KeptCopiesPath()); err != nil {
 			return 0, err
 		}
 	}
@@ -164,16 +175,23 @@ func (d *doctor) resolveCopy(f drift.Finding, s *staged) error {
 	if f.Copy == "" || f.Kind == drift.KindInfo && !adopted {
 		return nil
 	}
+	decision := policy.KeptCopy{ItemID: f.Item, Copy: f.Copy, Overrides: f.OverridesHash}
+	if adopted && s.kept.Has(decision) {
+		return nil
+	}
 	question, release := fmt.Sprintf(questionRemoveCopy, f.Name, f.Copy, f.Tool), true
 	if adopted {
 		question, release = fmt.Sprintf(questionStopManaging, f.Name, f.Copy, cmp.Or(f.Overrides, otherDefinition)), false
 	}
 	ok, err := d.p.Confirm(question, release)
-	if err != nil {
+	switch {
+	case err != nil:
 		return err
-	}
-	if ok {
+	case ok:
 		s.release = append(s.release, f.Item)
+	case adopted && !d.opt.Yes && decision.Overrides != "":
+		s.kept.Add(decision)
+		s.keptChanged = true
 	}
 	return nil
 }
