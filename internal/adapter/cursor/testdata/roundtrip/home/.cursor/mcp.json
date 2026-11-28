@@ -9,6 +9,8 @@
     "docs": {
       "url": "https://mcp.example.com/mcp",
       "headers": { "Authorization": "Bearer ${env:DOCS_TOKEN}" }
-    }
+    },
+    "plain": { "command": "example-plain", "args": [], "env": {} },
+    "open": { "url": "https://open.example.com/mcp", "headers": {} }
   }
 }

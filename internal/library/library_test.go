@@ -563,6 +563,31 @@ func TestMCPServerKeepsNativeFieldsUnderAToolFileName(t *testing.T) {
 	}
 }
 
+func TestMCPServerKeepsEmptyNativeFields(t *testing.T) {
+	dir := t.TempDir()
+	server := Item{
+		ID:      "ps_00000000000000000000000003",
+		Kind:    KindMCP,
+		Name:    "plain",
+		Targets: Targets{Include: []string{"claude-code"}},
+		MCP:     &MCPServer{Transport: "stdio", Command: "example-plain"},
+		Native:  map[string]any{"claude-code": map[string]any{"args": []any{}, "env": map[string]any{}, "disabled": false}},
+	}
+
+	write(t, dir, server)
+
+	got := load(t, dir)
+	if len(got) != 1 {
+		t.Fatalf("items = %+v", got)
+	}
+	native, _ := got[0].Native["claude-code"].(map[string]any)
+	args, isList := native["args"].([]any)
+	env, isMap := native["env"].(map[string]any)
+	if !isList || len(args) != 0 || !isMap || len(env) != 0 || native["disabled"] != false {
+		t.Errorf("reloaded native %#v", got[0].Native)
+	}
+}
+
 func TestDeleteItemRemovesEveryFile(t *testing.T) {
 	dir := t.TempDir()
 	for _, item := range load(t, fixture) {

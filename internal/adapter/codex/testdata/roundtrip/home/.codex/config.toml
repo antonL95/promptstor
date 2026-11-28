@@ -15,5 +15,16 @@ bearer_token_env_var = "REMOTE_TOKEN"
 http_headers = { "X-Static" = "v1" }
 env_http_headers = { "X-Team" = "TEAM_NAME" }
 
+[mcp_servers.plain]
+command = "example-plain"
+args = []
+env_vars = []
+
+[mcp_servers.plain.env]
+
+[mcp_servers.open]
+url = "https://open.example.com/mcp"
+http_headers = {}
+
 [notice]
 hide_full_access_warning = true

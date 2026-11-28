@@ -33,6 +33,10 @@ func TestServerNative(t *testing.T) {
 			it:   item(map[string]any{adapter.Codex: map[string]any{"startup_timeout_sec": 20}}),
 			tool: adapter.ClaudeCode,
 		},
+		"another tool only keeps empty fields": {
+			it:   item(map[string]any{adapter.ClaudeCode: map[string]any{"args": []any{}, "env": map[string]any{}}}),
+			tool: adapter.Codex,
+		},
 		"own native is not a map": {
 			it:         item(map[string]any{adapter.Codex: "x"}),
 			tool:       adapter.Codex,

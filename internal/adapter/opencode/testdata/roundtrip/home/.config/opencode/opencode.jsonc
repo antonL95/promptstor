@@ -11,6 +11,8 @@
         "timeout": { "execution": 60000 },
       },
       "docs": { "type": "remote", "url": "https://docs.example.com/mcp", "headers": { "Authorization": "Bearer {env:DOCS_TOKEN}" }, "oauth": false },
+      "plain": { "type": "local", "command": ["example-plain"], "environment": {} },
+      "open": { "type": "remote", "url": "https://open.example.com/mcp", "headers": {} },
     },
   },
   "permissions": [

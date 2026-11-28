@@ -38,6 +38,42 @@ func NativeServerFields(fields map[string]any, known []string) (map[string]any, 
 	return native, secret
 }
 
+func WithEmptyFields(native, fields map[string]any, names []string) map[string]any {
+	for _, name := range names {
+		value, present := fields[name]
+		if !present || !emptyValue(value) {
+			continue
+		}
+		if native == nil {
+			native = map[string]any{}
+		}
+		native[name] = plainValue(value)
+	}
+	return native
+}
+
+func WithEmptyRawFields(native map[string]any, fields map[string]json.RawMessage, names []string) map[string]any {
+	decoded := map[string]any{}
+	for _, name := range names {
+		var value any
+		if raw, present := fields[name]; present && json.Unmarshal(raw, &value) == nil {
+			decoded[name] = value
+		}
+	}
+	return WithEmptyFields(native, decoded, names)
+}
+
+func emptyValue(value any) bool {
+	switch typed := value.(type) {
+	case []any:
+		return len(typed) == 0
+	case map[string]any:
+		return len(typed) == 0
+	default:
+		return false
+	}
+}
+
 func plainValue(value any) any {
 	switch typed := value.(type) {
 	case json.Number:
@@ -118,7 +154,7 @@ func ServerNative(it library.Item, tool string) (map[string]any, string) {
 		fields, _ := it.Native[other].(map[string]any)
 		var needed []string
 		for _, field := range slices.Sorted(maps.Keys(fields)) {
-			if _, carried := own[field]; !carried && !slices.Contains(optionalServerFields, field) {
+			if _, carried := own[field]; !carried && !slices.Contains(optionalServerFields, field) && !emptyValue(fields[field]) {
 				needed = append(needed, field)
 			}
 		}

@@ -111,6 +111,9 @@ func tomlArray(values []string) string {
 }
 
 func tomlInlineTable(values map[string]string) string {
+	if len(values) == 0 {
+		return "{}"
+	}
 	var pairs []string
 	for _, key := range slices.Sorted(maps.Keys(values)) {
 		pairs = append(pairs, tomlString(key)+" = "+tomlString(values[key]))

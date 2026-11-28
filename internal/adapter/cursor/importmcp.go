@@ -76,6 +76,7 @@ func (im *importer) server(path, name string, raw json.RawMessage) {
 		im.note(path, adapter.NoteServerSecret, name, strings.Join(secret, ", "))
 		return
 	}
+	native = adapter.WithEmptyRawFields(native, fields, carried)
 	scrubbed, notes := secrets.Scrub(server)
 	for _, note := range notes {
 		im.note(path, noteServerSecret, name, note)

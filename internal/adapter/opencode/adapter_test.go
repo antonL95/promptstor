@@ -805,7 +805,7 @@ func TestRoundTripNoChanges(t *testing.T) {
 					t.Errorf("%s %s %q\n%s", change.Op, relative(tg, change.Path), change.Blocked, change.After)
 				}
 			}
-			wantUnits := map[adapter.Scope]int{adapter.ScopeUser: 9, adapter.ScopeProject: 4}
+			wantUnits := map[adapter.Scope]int{adapter.ScopeUser: 11, adapter.ScopeProject: 4}
 			if len(units) != wantUnits[scope] {
 				t.Errorf("units %d\n%s", len(units), describe(tg, units))
 			}

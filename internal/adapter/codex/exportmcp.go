@@ -215,13 +215,17 @@ func (n nativeServer) render(table string, enabled *bool, native map[string]any)
 			line(key, tomlString(value))
 		}
 	}
+	present := func(key string, count int) bool {
+		_, kept := native[key]
+		return count > 0 || kept
+	}
 	list := func(key string, values []string) {
-		if len(values) > 0 {
+		if present(key, len(values)) {
 			line(key, tomlArray(values))
 		}
 	}
 	inline := func(key string, values map[string]string) {
-		if len(values) > 0 {
+		if present(key, len(values)) {
 			line(key, tomlInlineTable(values))
 		}
 	}

@@ -8,6 +8,8 @@
     },
     "remote": {
       "serverUrl": "https://mcp.example.com/mcp"
-    }
+    },
+    "plain": { "command": "example-plain", "args": [], "env": {} },
+    "open": { "serverUrl": "https://open.example.com/mcp", "headers": {} }
   }
 }

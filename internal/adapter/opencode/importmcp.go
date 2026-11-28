@@ -159,6 +159,7 @@ func (im *importer) server(name string, entry mcpEntry) {
 		im.note(entry.path, adapter.NoteServerSecret, name, strings.Join(secret, ", "))
 		return
 	}
+	native = adapter.WithEmptyFields(native, entry.fields, carried)
 	scrubbed, notes := secrets.Scrub(server)
 	for _, note := range notes {
 		im.note(entry.path, noteServerSecret, name, note)

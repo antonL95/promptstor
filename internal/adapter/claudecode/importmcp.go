@@ -94,6 +94,7 @@ func (im *importer) server(path, name string, raw json.RawMessage) {
 		im.note(path, adapter.NoteServerSecret, name, strings.Join(secret, ", "))
 		return
 	}
+	native = adapter.WithEmptyFields(native, fields, serverFields)
 	scrubbed, notes := secrets.Scrub(library.MCPServer{
 		Transport: transport,
 		Command:   server.Command,

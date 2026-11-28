@@ -965,7 +965,7 @@ func TestRoundTripNoChanges(t *testing.T) {
 			for _, u := range units {
 				written = append(written, u.Path+" "+u.Key)
 			}
-			wantUnits := map[adapter.Scope]int{adapter.ScopeUser: 11, adapter.ScopeProject: 4}
+			wantUnits := map[adapter.Scope]int{adapter.ScopeUser: 13, adapter.ScopeProject: 4}
 			if len(written) != wantUnits[scope] {
 				t.Errorf("units %d\n%s", len(written), describe(tg, units))
 			}

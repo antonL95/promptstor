@@ -79,6 +79,7 @@ func (im *importer) server(path, name string, fields map[string]any) {
 		im.note(path, adapter.NoteServerSecret, name, strings.Join(secret, ", "))
 		return
 	}
+	native = adapter.WithEmptyFields(native, fields, serverFields)
 	scrubbed, notes := secrets.Scrub(server)
 	for _, note := range notes {
 		im.note(path, "server %s: secret scrubbed, %s", name, note)
