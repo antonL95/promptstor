@@ -45,4 +45,8 @@ func IsShadowConflict(it Unsupported) bool { return strings.HasPrefix(it.Reason,
 
 func ProvidedBy(path string) string { return ReasonProvidedBy + path }
 
+func ProvidedOver(path, overrides string) string {
+	return ProvidedBy(path) + " (overrides " + overrides + ")"
+}
+
 func ShadowConflict(path string, tool ToolID) string { return fmt.Sprintf(reasonShadow, path, tool) }

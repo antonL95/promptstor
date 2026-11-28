@@ -63,7 +63,7 @@ func TestEffectiveCopyInTheWrittenFileThatEqualsTheLibraryIsNotAConflict(t *test
 			tracker = u
 		}
 	}
-	if tracker.Reason != adapter.ProvidedBy(jsonc) || tracker.Overrides != linked(tg) {
+	if tracker.Reason != adapter.ProvidedOver(jsonc, linked(tg)) || !adapter.Provided(tracker) || tracker.Overrides != linked(tg) {
 		t.Errorf("tracker %+v, want provided by %s overriding %s", tracker, jsonc, linked(tg))
 	}
 	for _, u := range units {

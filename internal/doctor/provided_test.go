@@ -120,6 +120,25 @@ func TestConflictNamesTheOwnedCopyThatOverridesTheOtherFile(t *testing.T) {
 	}
 }
 
+func TestOwnedCopyThatDiffersNamesTheFileItOverrides(t *testing.T) {
+	env, linked, jsonc := ownedShadowCopy(t)
+	items, err := filepath.Glob(filepath.Join(env.LibraryDir(), "mcp", "*.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range items {
+		if data := read(t, path); strings.Contains(data, "example-tracker") {
+			write(t, path, strings.Replace(data, "--verbose", "--loud", 1))
+		}
+	}
+
+	check, code := run(t, env, &script{}, doctor.Options{Check: true})
+
+	if code != 1 || !strings.Contains(check, "conflict: defined in "+linked) || !strings.Contains(check, "PromptStor's copy in "+jsonc+" currently overrides it") || strings.Contains(check, "conflict: defined in "+jsonc) {
+		t.Errorf("doctor --check exit %d:\n%s", code, check)
+	}
+}
+
 func TestDoctorRemovesTheOwnedShadowCopy(t *testing.T) {
 	for name, c := range map[string]struct {
 		prompter func() doctor.Prompter

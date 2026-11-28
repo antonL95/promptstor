@@ -38,6 +38,8 @@ func (ex *exporter) reportProvided(it library.Item, defined serverDefinition, co
 	switch {
 	case inWritten && same && u.Overrides == "":
 		u.Reason = adapter.ProvidedBy(defined.earlier.path)
+	case same && u.Overrides != "":
+		u.Reason = adapter.ProvidedOver(effective.path, u.Overrides)
 	case same:
 		u.Reason = adapter.ProvidedBy(effective.path)
 	default:
