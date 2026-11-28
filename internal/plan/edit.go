@@ -83,7 +83,7 @@ func (e *editor) apply(u Unit) string {
 		}
 	}
 	if found && owned {
-		if have, err := manifest.Hash(u.Kind, current); err == nil && have != entry.Hash {
+		if have, err := manifest.Hash(u.Kind, current); err == nil && have != entry.Hash && have != want {
 			e.handEdits = append(e.handEdits, u)
 		}
 	}
