@@ -296,6 +296,34 @@ func TestClaudeOnlyRulesFailThroughALinkedClaudeMD(t *testing.T) {
 	wantAll(t, out, "differs: CLAUDE.md")
 }
 
+func TestLinkBelowALinkedFolderThatLeavesTheRepositoryStaysAProblem(t *testing.T) {
+	root := repo(t)
+	target := filepath.Join(root, "config", "claude")
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(root, ".claude"), target); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join("config", "claude"), filepath.Join(root, ".claude")); err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(t.TempDir(), "skills")
+	if err := os.Rename(filepath.Join(target, "skills"), outside); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(target, "skills")); err != nil {
+		t.Fatal(err)
+	}
+
+	code, out := check(t, root)
+
+	if code != 1 {
+		t.Fatalf("code %d, output:\n%s", code, out)
+	}
+	wantAll(t, out, "blocked: .claude/skills/release-notes/SKILL.md")
+}
+
 func TestLinkThatCannotBeComparedStaysAProblem(t *testing.T) {
 	root := repo(t)
 	if err := os.MkdirAll(filepath.Join(root, "docs"), 0o755); err != nil {

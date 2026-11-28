@@ -48,9 +48,31 @@ func (r *report) linkTarget(c plan.FileChange) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	target := filepath.Join(resolvedLink, rest)
+	target, err := resolveExisting(filepath.Join(resolvedLink, rest))
+	if err != nil {
+		return "", false
+	}
 	_, inside := fsx.Within([]string{root}, target)
 	return target, inside
+}
+
+func resolveExisting(path string) (string, error) {
+	var missing []string
+	for {
+		resolved, err := filepath.EvalSymlinks(path)
+		if err == nil {
+			return filepath.Join(append([]string{resolved}, missing...)...), nil
+		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			return "", err
+		}
+		parent := filepath.Dir(path)
+		if parent == path {
+			return "", err
+		}
+		missing = append([]string{filepath.Base(path)}, missing...)
+		path = parent
+	}
 }
 
 func readTarget(path string) ([]byte, bool, error) {
