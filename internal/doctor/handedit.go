@@ -3,6 +3,7 @@ package doctor
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/antonL95/promptstor/internal/drift"
 	"github.com/antonL95/promptstor/internal/library"
@@ -18,8 +19,9 @@ const (
 	handRelease      = "Keep the hand edit (stop managing it)"
 	handRemove       = "Remove it anyway"
 
-	warnSecretEdit     = "The hand edit in %s looks like it holds a secret. Keeping it stores that text in the library.\n"
-	questionKeepSecret = "Keep it anyway?"
+	warnSecretEdit      = "The hand edit in %s looks like it holds a secret. Keeping it stores that text in the library (%s) and keeps the item only in %s, written to %s.\n"
+	refuseProjectSecret = "The hand edit in %s looks like it holds a secret, and the project library is shared with the repository. It is left blocked: move the secret to an env variable first.\n"
+	questionKeepSecret  = "Keep it anyway?"
 )
 
 var (
@@ -58,18 +60,31 @@ func (d *doctor) keepHandEdit(f drift.Finding, s *staged) error {
 		return nil
 	}
 	if slices.ContainsFunc(items, func(si stagedItem) bool { return holdsSecret(si.it) }) {
-		d.w.printf(warnSecretEdit, f.Path)
-		ok, err := d.p.Confirm(questionKeepSecret, false)
-		if err != nil {
-			return err
-		}
-		if !ok {
+		kept, err := d.keepSecret(f, items)
+		if err != nil || !kept {
 			s.unresolved++
-			return nil
+			return err
 		}
 	}
 	s.items = append(s.items, items...)
 	return nil
+}
+
+func (d *doctor) keepSecret(f drift.Finding, items []stagedItem) (bool, error) {
+	if slices.ContainsFunc(items, func(si stagedItem) bool { return si.it.Layer == library.LayerProject }) {
+		d.w.printf(refuseProjectSecret, f.Path)
+		return false, nil
+	}
+	tools := strings.Split(f.Tool, ",")
+	var stored []string
+	for i := range items {
+		items[i].it.Targets = library.Targets{Include: slices.Clone(tools)}
+		if path, err := library.ItemPath(items[i].dir, items[i].it); err == nil {
+			stored = append(stored, path)
+		}
+	}
+	d.w.printf(warnSecretEdit, f.Path, strings.Join(stored, ", "), strings.Join(tools, ", "), f.Path)
+	return d.p.Confirm(questionKeepSecret, false)
 }
 
 func holdsSecret(it library.Item) bool {

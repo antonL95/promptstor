@@ -717,7 +717,49 @@ func TestKeepingAHandEditWithASecretAsksFirst(t *testing.T) {
 			if read(t, claudeMD(env)) != edited {
 				t.Errorf("the hand edited file changed:\n%s", read(t, claudeMD(env)))
 			}
+			if !keep {
+				return
+			}
+			if !slices.Equal(testing.Targets.Include, []string{adapter.ClaudeCode}) {
+				t.Errorf("targets %v, want only claude-code", testing.Targets.Include)
+			}
+			if strings.Contains(read(t, codexMD(env)), "API_TOKEN") {
+				t.Errorf("the secret spread to codex:\n%s", read(t, codexMD(env)))
+			}
+			if !strings.Contains(out, claudeMD(env)) || !strings.Contains(out, filepath.Join(env.LibraryDir(), "rules")) {
+				t.Errorf("the warning does not name the files the text goes to:\n%s", out)
+			}
 		})
+	}
+}
+
+func TestKeepingAProjectHandEditWithASecretIsRefused(t *testing.T) {
+	env := fixtureHome(t)
+	root := testenv.Home(t, "testdata/project").Home
+	run(t, env, &script{answers: []answer{{applyChanges, "yes"}}}, doctor.Options{Project: root})
+	claude := filepath.Join(root, "CLAUDE.md")
+	if !strings.Contains(read(t, claude), "Use plan mode for large changes.") {
+		t.Fatalf("setup: %s", read(t, claude))
+	}
+	edited := strings.Replace(read(t, claude), "Use plan mode for large changes.", "Use plan mode for large changes.\nUse API_TOKEN=fixture-literal-value-0001 for the staging checks.", 1)
+	write(t, claude, edited)
+	layer := filepath.Join(root, ".promptstor")
+	before := testenv.TreeHash(t, layer)
+	s := &script{answers: []answer{{handEdited, "Keep the hand edit (pull it into the library)"}, {keepSecret, "yes"}, {syncNow, "yes"}}}
+
+	out, code := run(t, env, s, doctor.Options{Project: root})
+
+	if code != 1 || !strings.Contains(out, "move the secret to an env variable first") || s.wasAsked(keepSecret) {
+		t.Errorf("exit %d, questions %v:\n%s", code, s.asked, out)
+	}
+	if testenv.TreeHash(t, layer) != before {
+		t.Error("the project library changed")
+	}
+	if read(t, claude) != edited {
+		t.Errorf("the hand edited file changed:\n%s", read(t, claude))
+	}
+	if strings.Contains(out, "fixture-literal-value-0001") {
+		t.Errorf("the secret value was printed:\n%s", out)
 	}
 }
 
