@@ -237,7 +237,7 @@ func TestBlockingResultFails(t *testing.T) {
 	wantAll(t, out, "blocked: cursor: no-force-push: deny command \"git push --force\" cannot be written")
 }
 
-func TestSymlinkedTargetIsNotFollowed(t *testing.T) {
+func TestSymlinkOutsideTheRepositoryFailsAndIsNotFollowed(t *testing.T) {
 	root := repo(t)
 	outside := filepath.Join(t.TempDir(), "outside.md")
 	if err := os.Rename(filepath.Join(root, "AGENTS.md"), outside); err != nil {
@@ -255,6 +255,27 @@ func TestSymlinkedTargetIsNotFollowed(t *testing.T) {
 	wantAll(t, out, "blocked: AGENTS.md: symlinked -> "+outside)
 	if strings.Contains(out, "plain language") {
 		t.Errorf("output holds the linked content:\n%s", out)
+	}
+}
+
+func TestSymlinkInsideTheRepositoryIsANote(t *testing.T) {
+	root := repo(t)
+	claude := filepath.Join(root, "CLAUDE.md")
+	if err := os.Remove(claude); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("AGENTS.md", claude); err != nil {
+		t.Fatal(err)
+	}
+
+	code, out := check(t, root)
+
+	if code != 0 {
+		t.Fatalf("code %d, output:\n%s", code, out)
+	}
+	wantAll(t, out, "note: CLAUDE.md: symlinked -> AGENTS.md", "in sync\n")
+	if strings.Contains(out, "blocked: CLAUDE.md") {
+		t.Errorf("symlink inside the repository is a problem:\n%s", out)
 	}
 }
 

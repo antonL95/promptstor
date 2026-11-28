@@ -56,7 +56,7 @@ promptstor check --ci --dir path/to/repository
 
 For each difference the command prints a unified diff from the committed content to the generated content. For JSON and TOML entries it prints only the generated entry, because the committed one might hold a secret.
 
-Lines that start with `note:` describe items a tool cannot fully express. They do not fail the check. Lines that start with `blocked:` do.
+Lines that start with `note:` describe items a tool cannot fully express, or a file that is a symlink to another file inside the repository (such as `CLAUDE.md` pointing at `AGENTS.md`). They do not fail the check. Lines that start with `blocked:` do, including a symlink whose target lies outside the repository.
 
 ## Acknowledging a blocking limitation
 

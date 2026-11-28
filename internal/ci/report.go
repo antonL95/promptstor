@@ -6,8 +6,10 @@ import (
 	"io"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/antonL95/promptstor/internal/adapter"
+	"github.com/antonL95/promptstor/internal/fsx"
 	"github.com/antonL95/promptstor/internal/manifest"
 	"github.com/antonL95/promptstor/internal/plan"
 	"github.com/antonL95/promptstor/internal/preview"
@@ -42,6 +44,10 @@ func (r *report) relative(path string) string {
 func (r *report) compare(c plan.FileChange) error {
 	name := r.relative(c.Path)
 	if c.Blocked != "" {
+		if r.staysInside(c) {
+			r.printf("note: %s: %s\n", name, c.Blocked)
+			return nil
+		}
 		r.problem("blocked: %s: %s\n", name, c.Blocked)
 		return nil
 	}
@@ -67,6 +73,26 @@ func (r *report) compare(c plan.FileChange) error {
 		r.printf("%s", preview.Change(plan.FileChange{Path: name, Units: []plan.Unit{shown}, Before: current, After: u.Content}))
 	}
 	return nil
+}
+
+func (r *report) staysInside(c plan.FileChange) bool {
+	if !c.Informational() {
+		return false
+	}
+	if strings.HasPrefix(c.Blocked, plan.ReasonExternal) {
+		return true
+	}
+	link := cmp.Or(c.Link, c.Path)
+	resolved, err := filepath.EvalSymlinks(link)
+	if err != nil {
+		return false
+	}
+	root, err := filepath.EvalSymlinks(r.root)
+	if err != nil {
+		return false
+	}
+	_, inside := fsx.Within([]string{root}, resolved)
+	return inside
 }
 
 func sameHash(kind manifest.UnitKind, want, have []byte) (bool, error) {
