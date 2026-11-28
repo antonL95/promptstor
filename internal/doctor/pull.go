@@ -12,11 +12,12 @@ import (
 const questionPull = "Pull %s %q from %s into the library? %s does not have it."
 
 type candidate struct {
-	it     library.Item
-	tool   string
-	target adapter.Target
-	drop   bool
-	stored bool
+	it      library.Item
+	tool    string
+	target  adapter.Target
+	drop    bool
+	stored  bool
+	sources []string
 }
 
 func (c *candidate) kept() bool { return !c.drop }
@@ -27,7 +28,7 @@ func (d *doctor) pull(scopes []scopeImports, primary string, selected []string) 
 		var picked []*candidate
 		for _, it := range s.byTool[primary].Items {
 			if it, ok := pullable(it, primary); ok && !covered(it, picked) {
-				picked = append(picked, newCandidate(it, primary, s.target))
+				picked = append(picked, sourcedCandidate(it, primary, s.target))
 			}
 		}
 		for _, tool := range selected {
@@ -44,7 +45,7 @@ func (d *doctor) pull(scopes []scopeImports, primary string, selected []string) 
 					return nil, err
 				}
 				if ok {
-					picked = append(picked, newCandidate(it, tool, s.target))
+					picked = append(picked, sourcedCandidate(it, tool, s.target))
 				}
 			}
 		}
@@ -75,6 +76,14 @@ func pullable(it library.Item, tool string) (library.Item, bool) {
 func newCandidate(it library.Item, tool string, t adapter.Target) *candidate {
 	it.ID = library.NewID()
 	return &candidate{it: it, tool: tool, target: t}
+}
+
+func sourcedCandidate(it library.Item, tool string, t adapter.Target) *candidate {
+	c := newCandidate(it, tool, t)
+	if it.Kind == library.KindPermission {
+		c.sources = []string{tool}
+	}
+	return c
 }
 
 func covered(it library.Item, picked []*candidate) bool {

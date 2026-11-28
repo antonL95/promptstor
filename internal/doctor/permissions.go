@@ -78,6 +78,7 @@ func (d *doctor) pullPortable(s scopeImports, selected []string) ([]*candidate, 
 	var out []*candidate
 	for _, g := range groupPatterns(order, holders, sources) {
 		name := fmt.Sprintf(permissionsFrom, strings.Join(g.tools, ", "))
+		sources := slices.Clone(g.tools)
 		if err := d.shareDenies(g, selected); err != nil {
 			return nil, err
 		}
@@ -88,7 +89,9 @@ func (d *doctor) pullPortable(s scopeImports, selected []string) ([]*candidate, 
 			Portable: g.portable(),
 			Targets:  library.Targets{Include: g.tools},
 		}
-		out = append(out, newCandidate(it, g.tool, s.target))
+		c := newCandidate(it, g.tool, s.target)
+		c.sources = sources
+		out = append(out, c)
 	}
 	return out, nil
 }

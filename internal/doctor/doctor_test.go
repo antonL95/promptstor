@@ -739,7 +739,8 @@ func TestAcknowledgementSaved(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(saved.List) != len(acks) || saved.List[0].ItemID != "ps_0000000000000000000000DR01" || saved.List[0].Hash == "" {
+	given := slices.DeleteFunc(slices.Clone(saved.List), func(a policy.Ack) bool { return a.ItemID != "ps_0000000000000000000000DR01" })
+	if len(given) != len(acks) || given[0].Hash == "" {
 		t.Fatalf("acks %+v, want one per %v", saved.List, acks)
 	}
 	if left := findings(checkReport(t, env), drift.KindAckRequired); len(left) > 0 {

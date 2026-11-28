@@ -72,13 +72,17 @@ func TestAcknowledgementOfHandWrittenItemSurvivesSync(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(saved.List) == 0 {
-		t.Fatal("no acknowledgement saved")
-	}
+	named := 0
 	for _, ack := range saved.List {
-		if strings.HasPrefix(string(ack.ItemID), "ps_tmp_") || !strings.Contains(read(t, permission), string(ack.ItemID)) {
-			t.Errorf("acknowledgement names %s, the item is:\n%s", ack.ItemID, read(t, permission))
+		if strings.HasPrefix(string(ack.ItemID), "ps_tmp_") {
+			t.Errorf("acknowledgement names the temporary id %s", ack.ItemID)
 		}
+		if strings.Contains(read(t, permission), string(ack.ItemID)) {
+			named++
+		}
+	}
+	if named == 0 {
+		t.Errorf("no acknowledgement names the hand written item:\n%s\nacks %+v", read(t, permission), saved.List)
 	}
 	if left := findings(checkReport(t, env), drift.KindAckRequired); len(left) > 0 {
 		t.Errorf("still to acknowledge: %v", left)

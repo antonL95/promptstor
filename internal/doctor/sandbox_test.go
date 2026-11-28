@@ -221,6 +221,59 @@ func TestSandboxUndoEverythingRemovesTheGeminiPolicyFile(t *testing.T) {
 	}
 }
 
+func ackRequired(t *testing.T, env paths.Env) map[string]bool {
+	t.Helper()
+	tools := map[string]bool{}
+	for _, f := range findings(checkReport(t, env), drift.KindAckRequired) {
+		tools[f.Tool+" "+f.Name] = true
+	}
+	return tools
+}
+
+func TestImportedDenyIsAcknowledgedForItsSourceTool(t *testing.T) {
+	env := sandboxHome(t)
+	firstRun(t, env, answer{"Share the denies", "no"})
+	if got := ackRequired(t, env); len(got) != 0 {
+		t.Errorf("denies imported from a tool's own config wait for an acknowledgement there: %v", got)
+	}
+	out, code := run(t, env, &script{}, doctor.Options{Check: true})
+	if code != 0 {
+		t.Errorf("doctor --check after the sandbox first run exits %d:\n%s", code, out)
+	}
+}
+
+func TestNewDenyInPartialToolStillNeedsAck(t *testing.T) {
+	env := sandboxHome(t)
+	firstRun(t, env, answer{"Share the denies (path", "yes"}, answer{"Share the denies (command", "no"})
+	got := ackRequired(t, env)
+	for _, want := range []string{"codex Permissions from antigravity, claude-code, opencode", "gemini-cli Permissions from antigravity, claude-code, opencode"} {
+		if !got[want] {
+			t.Errorf("no acknowledgement asked for %s; asked for %v", want, got)
+		}
+	}
+	for _, source := range []string{"antigravity", "opencode"} {
+		if got[source+" Permissions from antigravity, claude-code, opencode"] {
+			t.Errorf("the deny waits for an acknowledgement in %s, which it came from", source)
+		}
+	}
+}
+
+func TestImportedDenyAckLapsesWhenTheItemChanges(t *testing.T) {
+	env := sandboxHome(t)
+	firstRun(t, env, answer{"Share the denies", "no"})
+	for _, it := range libraryItems(t, env) {
+		if it.Kind == library.KindPermission && it.Portable != nil && slices.Contains(it.Portable.DenyPaths, "~/Library/Keychains/**") {
+			it.Portable.DenyPaths = append(it.Portable.DenyPaths, "~/.example-secrets/**")
+			if _, err := library.WriteItem(env.LibraryDir(), it); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if got := ackRequired(t, env); !got["opencode Permissions from antigravity, claude-code, opencode"] {
+		t.Errorf("a changed deny kept its import acknowledgement: %v", got)
+	}
+}
+
 func TestSandboxFirstRunReportsNoRuntimeGrants(t *testing.T) {
 	env := sandboxHome(t)
 	firstRun(t, env)

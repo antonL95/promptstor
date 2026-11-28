@@ -8,6 +8,7 @@ import (
 	"github.com/antonL95/promptstor/internal/drift"
 	"github.com/antonL95/promptstor/internal/engine"
 	"github.com/antonL95/promptstor/internal/plan"
+	"github.com/antonL95/promptstor/internal/policy"
 )
 
 const (
@@ -28,6 +29,7 @@ type firstRunState struct {
 	external   []string
 	comparison []drift.Finding
 	plan       engine.Plan
+	importAcks *policy.Acks
 }
 
 func (d *doctor) firstRun(s *firstRunState) (int, error) {
@@ -110,6 +112,9 @@ func (d *doctor) writeLibrary(s *firstRunState) error {
 	if err := d.storeLibrary(s.cands); err != nil {
 		return err
 	}
+	if err := d.acknowledgeImported(s); err != nil {
+		return err
+	}
 	return d.prepareMoves(s.moves, true)
 }
 
@@ -136,6 +141,9 @@ func (d *doctor) planAndApply(s *firstRunState, cfg config.Config) (int, error) 
 	if d.opt.DryRun {
 		e.Builtins = append(slices.Clone(e.Builtins), storedItems(s.cands)...)
 	}
+	if s.importAcks != nil {
+		e.Acks = *s.importAcks
+	}
 	p, err := e.Plan(d.opt.Project, plan.Options{})
 	if err != nil {
 		return 0, err
@@ -153,6 +161,9 @@ func (d *doctor) planAndApply(s *firstRunState, cfg config.Config) (int, error) 
 		if err == nil {
 			d.w.printf("\nNothing changed in your tools. The library and the first-run snapshot were kept.\n")
 		}
+		return 0, err
+	}
+	if err := d.saveImportAcks(s); err != nil {
 		return 0, err
 	}
 	if err := d.applyFiles(s); err != nil {
