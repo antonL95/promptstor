@@ -634,9 +634,12 @@ func TestHandEditNeverDecidedSilently(t *testing.T) {
 	}
 
 	s = &script{answers: []answer{{handEdited, "overwrite with the library"}, {syncNow, "yes"}}}
-	run(t, env, s, doctor.Options{})
+	overwritten, _ := run(t, env, s, doctor.Options{})
 	if strings.Contains(read(t, claudeMD(env)), "twice") {
 		t.Error("overwrite kept the hand edit")
+	}
+	if !strings.Contains(overwritten, "overwriting a hand edit: "+claudeMD(env)+" (md-section)\n") {
+		t.Errorf("no warning about the overwritten hand edit:\n%s", overwritten)
 	}
 }
 

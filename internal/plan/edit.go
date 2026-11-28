@@ -22,6 +22,7 @@ type editor struct {
 	editedByHand bool
 	record       []Unit
 	adopted      []Unit
+	handEdits    []Unit
 }
 
 func (e *editor) run() string {
@@ -81,6 +82,11 @@ func (e *editor) apply(u Unit) string {
 			return ""
 		}
 	}
+	if found && owned {
+		if have, err := manifest.Hash(u.Kind, current); err == nil && have != entry.Hash {
+			e.handEdits = append(e.handEdits, u)
+		}
+	}
 	if u.Kind == manifest.UnitFile && present && !owned && !hasNotice(e.doc) && !e.adopt {
 		return ReasonUnmanaged
 	}
@@ -97,6 +103,7 @@ func (e *editor) finish() {
 	c := e.change
 	c.After = e.doc
 	c.Adopted = e.adopted
+	c.HandEdits = e.handEdits
 	switch {
 	case e.deleted && len(c.Units) == 0:
 		c.After = nil

@@ -232,6 +232,7 @@ func blocked(c FileChange, reason string) FileChange {
 	c.After = nil
 	c.Record = nil
 	c.Adopted = nil
+	c.HandEdits = nil
 	return c
 }
 

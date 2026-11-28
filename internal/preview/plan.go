@@ -35,6 +35,9 @@ func Plan(out io.Writer, p engine.Plan, opt Options) (int, error) {
 			if c.EditedByHand {
 				w.printf("deleting a file edited by hand: %s\n", c.Path)
 			}
+			for _, u := range c.HandEdits {
+				w.printf("overwriting a hand edit: %s (%s)\n", c.Path, UnitName(u.Kind, u.Key, u.Secret))
+			}
 			if opt.Diffs {
 				w.printf("%s", Change(c))
 			}

@@ -179,6 +179,31 @@ func TestSyncSymlinkedToolFilesAreSkippedWithoutFailing(t *testing.T) {
 	}
 }
 
+func TestSyncWarnsWhenItOverwritesAHandEdit(t *testing.T) {
+	env := cliHome(t)
+	if _, err := run(t, deps(env), "sync"); err != nil {
+		t.Fatal(err)
+	}
+	agents := filepath.Join(env.Home, ".codex", "AGENTS.md")
+	data, err := os.ReadFile(agents)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, agents, strings.Replace(string(data), "plain", "edited by hand", 1))
+
+	out, err := run(t, deps(env), "sync")
+
+	if err != nil {
+		t.Errorf("sync failed: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "overwriting a hand edit: "+agents+" (md-section)\n") {
+		t.Errorf("no warning about the hand edit:\n%s", out)
+	}
+	if again, _ := run(t, deps(env), "sync"); strings.Contains(again, "overwriting a hand edit") {
+		t.Errorf("warned again after the file was back in sync:\n%s", again)
+	}
+}
+
 func TestSyncFailsWhenASkippedSymlinkedFileCarriesADeny(t *testing.T) {
 	env := cliHome(t)
 	writeFile(t, filepath.Join(env.LibraryDir(), "permissions", "no-force-push.yaml"), "promptstor:\n  id: ps_0000000000000000000000CLD1\ndescription: Block force pushes\ndeny_commands:\n  - git push --force\n")

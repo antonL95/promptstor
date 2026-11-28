@@ -42,6 +42,7 @@ type FileChange struct {
 	Link          string
 	LinkTarget    string
 	EditedByHand  bool
+	HandEdits     []Unit
 }
 
 type Options struct {
