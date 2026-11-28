@@ -206,7 +206,7 @@ func planFile(draft *fileDraft, m *manifest.Manifest, opt Options) FileChange {
 		return blocked(c, err.Error())
 	}
 	c.Before, c.Exists = before, exists || c.ReplaceLink
-	e := editor{change: &c, manifest: m, adopt: slices.Contains(opt.Adopt, c.Path), doc: slices.Clone(before), exists: exists, overwrite: opt.Overwrite}
+	e := editor{change: &c, manifest: m, adopt: slices.Contains(opt.Adopt, c.Path), doc: slices.Clone(before), exists: exists, overwrite: opt.Overwrite, release: opt.Release}
 	if reason := e.run(); reason != "" {
 		return blocked(c, reason)
 	}

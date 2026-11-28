@@ -224,6 +224,49 @@ func TestSyncBlocksAFileWithAHandEditInsideAnOwnedUnit(t *testing.T) {
 	}
 }
 
+func TestSyncBlocksRemovingAHandEditedSection(t *testing.T) {
+	env := cliHome(t)
+	if _, err := run(t, deps(env), "sync"); err != nil {
+		t.Fatal(err)
+	}
+	agents := filepath.Join(env.Home, ".codex", "AGENTS.md")
+	edited := strings.Replace(readFile(t, agents), "plain", "edited by hand", 1)
+	writeFile(t, agents, edited)
+	rule := filepath.Join(env.LibraryDir(), "rules", "plain-language.md")
+	writeFile(t, rule, strings.Replace(readFile(t, rule), "  id: ps_0000000000000000000000CL11\n", "  id: ps_0000000000000000000000CL11\n  targets:\n    include:\n      - claude-code\n", 1))
+
+	out, err := run(t, deps(env), "sync")
+
+	if err == nil || !strings.Contains(out, "blocked:\n  "+agents+": edited by hand") {
+		t.Errorf("exit %v, want a block:\n%s", err, out)
+	}
+	if got := readFile(t, agents); got != edited {
+		t.Errorf("the hand edited section was removed:\n%s", got)
+	}
+}
+
+func TestSyncBlocksDeletingAHandEditedFile(t *testing.T) {
+	env := cliHome(t)
+	if _, err := run(t, deps(env), "sync"); err != nil {
+		t.Fatal(err)
+	}
+	skill := filepath.Join(env.Home, ".agents", "skills", "release-notes", "SKILL.md")
+	edited := readFile(t, skill) + "Edited by hand.\n"
+	writeFile(t, skill, edited)
+	if err := os.RemoveAll(filepath.Join(env.LibraryDir(), "skills", "release-notes")); err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := run(t, deps(env), "sync")
+
+	if err == nil || !strings.Contains(out, skill+": edited by hand") {
+		t.Errorf("exit %v, want a block:\n%s", err, out)
+	}
+	if got := readFile(t, skill); got != edited {
+		t.Errorf("the hand edited file was deleted or changed:\n%s", got)
+	}
+}
+
 func TestDoctorCheckReportsAHandEditAsEditedByHand(t *testing.T) {
 	env, _, _ := handEditedAgents(t)
 

@@ -649,6 +649,41 @@ func TestHandEditNeverDecidedSilently(t *testing.T) {
 	}
 }
 
+func TestHandEditedFileBeingRemovedIsKeptOrRemovedOnRequest(t *testing.T) {
+	for name, c := range map[string]struct {
+		reply   string
+		removed bool
+	}{
+		"keep":   {reply: "Keep the hand edit (stop managing it)"},
+		"remove": {reply: "Remove it anyway", removed: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := fixtureHome(t)
+			firstRun(t, env)
+			skill := filepath.Join(env.Home, ".agents", "skills", "release-notes", "SKILL.md")
+			edited := read(t, skill) + "Edited by hand.\n"
+			write(t, skill, edited)
+			if err := os.RemoveAll(filepath.Join(env.LibraryDir(), "skills", "release-notes")); err != nil {
+				t.Fatal(err)
+			}
+			s := &script{answers: []answer{{handEdited, c.reply}, {syncNow, "yes"}}}
+
+			out, _ := run(t, env, s, doctor.Options{})
+
+			_, err := os.Stat(skill)
+			if gone := os.IsNotExist(err); gone != c.removed {
+				t.Fatalf("removed %v, want %v:\n%s", gone, c.removed, out)
+			}
+			if !c.removed && read(t, skill) != edited {
+				t.Errorf("the kept file changed:\n%s", read(t, skill))
+			}
+			if edits := findings(checkReport(t, env), drift.KindHandEdit); len(edits) > 0 {
+				t.Errorf("still reported as edited by hand: %v", edits)
+			}
+		})
+	}
+}
+
 func TestRuntimeGrantPromotion(t *testing.T) {
 	env := fixtureHome(t)
 	root := testenv.Home(t, "testdata/project").Home

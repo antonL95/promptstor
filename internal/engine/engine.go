@@ -27,18 +27,19 @@ const (
 )
 
 type Engine struct {
-	Env       paths.Env
-	Config    config.Config
-	Adapters  []adapter.Adapter
-	Store     backup.Store
-	Resolver  secrets.Resolver
-	Acks      policy.Acks
-	Now       func() time.Time
-	Builtins  []library.Item
-	Notices   []adapter.Unsupported
-	Warn      func(error)
-	Release   []library.ID
-	Overwrite []plan.UnitRef
+	Env          paths.Env
+	Config       config.Config
+	Adapters     []adapter.Adapter
+	Store        backup.Store
+	Resolver     secrets.Resolver
+	Acks         policy.Acks
+	Now          func() time.Time
+	Builtins     []library.Item
+	Notices      []adapter.Unsupported
+	Warn         func(error)
+	Release      []library.ID
+	Overwrite    []plan.UnitRef
+	ReleaseUnits []plan.UnitRef
 }
 
 type Plan struct {
@@ -184,6 +185,7 @@ func (e Engine) plan(projectRoot string, opt plan.Options) (Plan, manifest.Manif
 	opt.SharedState = append(slices.Clone(opt.SharedState), d.sharedState...)
 	opt.External = append(slices.Clone(opt.External), e.Config.External...)
 	opt.Overwrite = append(slices.Clone(opt.Overwrite), e.Overwrite...)
+	opt.Release = append(slices.Clone(opt.Release), e.ReleaseUnits...)
 	changes, err := plan.Diff(d.units, m, d.tools(), opt)
 	if err != nil {
 		return Plan{}, m, err

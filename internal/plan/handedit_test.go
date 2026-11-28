@@ -1,6 +1,7 @@
 package plan_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/antonL95/promptstor/internal/adapter"
@@ -74,28 +75,96 @@ func TestHandEditThatMatchesTheLibraryIsNotReportedAsOverwritten(t *testing.T) {
 	}
 }
 
-func TestDiffMarksDeletionOfFileEditedByHand(t *testing.T) {
-	for name, current := range map[string]string{"edited": "a, edited by hand\n", "unchanged": "a\n"} {
+func TestDeletingAFileEditedByHand(t *testing.T) {
+	for name, c := range map[string]struct {
+		current   string
+		opt       func(path string) plan.Options
+		op        plan.Op
+		blocked   string
+		editedFor bool
+	}{
+		"unchanged": {current: "a\n", op: plan.OpDelete},
+		"edited":    {current: "a, edited by hand\n", op: plan.OpNoop, blocked: plan.ReasonEditedByHand + " (file)"},
+		"overwrite": {current: "a, edited by hand\n", op: plan.OpDelete, editedFor: true, opt: func(path string) plan.Options {
+			return plan.Options{Overwrite: []plan.UnitRef{{Path: path}}}
+		}},
+		"release": {current: "a, edited by hand\n", op: plan.OpNoop, opt: func(path string) plan.Options {
+			return plan.Options{Release: []plan.UnitRef{{Path: path}}}
+		}},
+	} {
 		t.Run(name, func(t *testing.T) {
 			env := home(t)
 			path := at(env, "notes/a.md")
-			write(t, path, current)
+			write(t, path, c.current)
 			hash, err := manifest.Hash(manifest.UnitFile, []byte("a\n"))
 			if err != nil {
 				t.Fatal(err)
 			}
 			var m manifest.Manifest
 			m.Put(manifest.Entry{Tool: adapter.Codex, Path: path, Root: env.Home, Unit: manifest.UnitFile, Hash: hash})
-
-			changes := diff(t, nil, m, []string{adapter.Codex}, plan.Options{})
-
-			c := only(t, changes, path)
-			if c.Op != plan.OpDelete {
-				t.Fatalf("op %s blocked %q", c.Op, c.Blocked)
+			opt := plan.Options{}
+			if c.opt != nil {
+				opt = c.opt(path)
 			}
-			if want := name == "edited"; c.EditedByHand != want {
-				t.Errorf("edited by hand %v, want %v", c.EditedByHand, want)
+
+			changes := diff(t, nil, m, []string{adapter.Codex}, opt)
+
+			got := only(t, changes, path)
+			if got.Op != c.op || got.Blocked != c.blocked || got.EditedByHand != c.editedFor {
+				t.Errorf("op %s blocked %q edited %v, want %s %q %v", got.Op, got.Blocked, got.EditedByHand, c.op, c.blocked, c.editedFor)
+			}
+			if name == "release" && len(got.Removed) != 1 {
+				t.Errorf("release does not drop the entry: %+v", got.Removed)
 			}
 		})
+	}
+}
+
+func TestRemovingAUnitEditedByHand(t *testing.T) {
+	for name, c := range map[string]struct {
+		opt     func(path string) plan.Options
+		blocked string
+		after   string
+	}{
+		"blocked":   {blocked: plan.ReasonEditedByHand + " (/a)"},
+		"overwrite": {after: "b", opt: func(path string) plan.Options { return plan.Options{Overwrite: []plan.UnitRef{{Path: path, Key: "/a"}}} }},
+		"release":   {after: "keep", opt: func(path string) plan.Options { return plan.Options{Release: []plan.UnitRef{{Path: path, Key: "/a"}}} }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			path, m, units, _ := handEditedSettings(t)
+			opt := plan.Options{}
+			if c.opt != nil {
+				opt = c.opt(path)
+			}
+
+			changes := diff(t, units[1:], m, []string{adapter.Codex}, opt)
+
+			got := only(t, changes, path)
+			if got.Blocked != c.blocked {
+				t.Fatalf("blocked %q, want %q", got.Blocked, c.blocked)
+			}
+			after := string(got.After)
+			switch c.after {
+			case "b":
+				if strings.Contains(after, `"a"`) {
+					t.Errorf("the edited unit was kept:\n%s", after)
+				}
+			case "keep":
+				if !strings.Contains(after, `"a": {"v": 5}`) {
+					t.Errorf("the released unit was not left as it was:\n%s", after)
+				}
+			}
+		})
+	}
+}
+
+func TestEveryEditedUnitIsNamed(t *testing.T) {
+	path, m, units, _ := handEditedSettings(t)
+	write(t, path, `{"a": {"v": 5}, "b": {"v": 7}}`+"\n")
+
+	changes := diff(t, units, m, []string{adapter.Codex}, plan.Options{})
+
+	if got := only(t, changes, path).Blocked; got != plan.ReasonEditedByHand+" (/a, /b)" {
+		t.Errorf("blocked %q", got)
 	}
 }

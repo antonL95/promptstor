@@ -160,7 +160,9 @@ func (c checker) removed(fc plan.FileChange, entry manifest.Entry) (Finding, boo
 		kind = KindHandEdit
 		detail = c.handEditDetail(entry.Tool, entry.Root, entry.Path, entry.Unit)
 	}
-	return c.unitFinding(kind, entry.Tool, entry.Path, entry.Key, entry.Items, entry.Secret, detail), true, nil
+	f := c.unitFinding(kind, entry.Tool, entry.Path, entry.Key, entry.Items, entry.Secret, detail)
+	f.Removal = true
+	return f, true, nil
 }
 
 func diskHash(fc plan.FileChange, kind manifest.UnitKind, key string) (string, bool, error) {

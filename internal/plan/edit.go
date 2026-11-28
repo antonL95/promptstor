@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"slices"
+	"strings"
 
 	"github.com/antonL95/promptstor/internal/managed"
 	"github.com/antonL95/promptstor/internal/manifest"
@@ -23,17 +24,19 @@ type editor struct {
 	record       []Unit
 	adopted      []Unit
 	overwrite    []UnitRef
+	release      []UnitRef
+	handEdited   []string
 }
 
-func (e *editor) overwrites(u Unit) bool {
-	return slices.Contains(e.overwrite, UnitRef{Path: u.Path, Key: u.Key})
+func (e *editor) overwrites(path, key string) bool {
+	return slices.Contains(e.overwrite, UnitRef{Path: path, Key: key})
 }
 
-func editedUnitName(u Unit) string {
-	if u.Key == "" || u.Secret {
-		return string(u.Kind)
+func editedUnitName(kind manifest.UnitKind, key string, secret bool) string {
+	if key == "" || secret {
+		return string(kind)
 	}
-	return u.Key
+	return key
 }
 
 func (e *editor) run() string {
@@ -47,21 +50,38 @@ func (e *editor) run() string {
 			return reason
 		}
 	}
+	if len(e.handEdited) > 0 {
+		return ReasonEditedByHand + " (" + strings.Join(e.handEdited, ", ") + ")"
+	}
 	e.finish()
 	return ""
 }
 
 func (e *editor) remove(entry manifest.Entry) string {
-	if entry.Adopted || !e.exists || e.deleted {
+	if entry.Adopted || !e.exists || e.deleted || slices.Contains(e.release, UnitRef{Path: entry.Path, Key: entry.Key}) {
 		return ""
 	}
 	if entry.Unit == manifest.UnitFile {
 		if current, err := manifest.Hash(manifest.UnitFile, e.doc); err != nil || current != entry.Hash {
+			if !e.overwrites(entry.Path, entry.Key) {
+				e.handEdited = append(e.handEdited, editedUnitName(entry.Unit, entry.Key, entry.Secret))
+				return ""
+			}
 			e.editedByHand = true
 		}
 		e.deleted = true
 		e.doc = nil
 		return ""
+	}
+	current, found, err := ExtractUnit(entry.Unit, e.doc, entry.Key, true)
+	if err != nil {
+		return err.Error()
+	}
+	if found && !e.overwrites(entry.Path, entry.Key) {
+		if have, err := manifest.Hash(entry.Unit, current); err == nil && have != entry.Hash {
+			e.handEdited = append(e.handEdited, editedUnitName(entry.Unit, entry.Key, entry.Secret))
+			return ""
+		}
 	}
 	out, err := removeUnit(entry.Unit, e.doc, entry.Key)
 	if err != nil {
@@ -93,9 +113,10 @@ func (e *editor) apply(u Unit) string {
 			return ""
 		}
 	}
-	if found && owned && !e.overwrites(u) {
+	if found && owned && !e.overwrites(u.Path, u.Key) {
 		if have, err := manifest.Hash(u.Kind, current); err == nil && have != entry.Hash && have != want {
-			return ReasonEditedByHand + " (" + editedUnitName(u) + ")"
+			e.handEdited = append(e.handEdited, editedUnitName(u.Kind, u.Key, u.Secret))
+			return ""
 		}
 	}
 	if u.Kind == manifest.UnitFile && present && !owned && !hasNotice(e.doc) && !e.adopt {

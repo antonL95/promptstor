@@ -66,6 +66,7 @@ type Finding struct {
 	Overrides     string      `json:"overrides,omitempty"`
 	OverridesHash string      `json:"overrides_hash,omitempty"`
 	Key           string      `json:"-"`
+	Removal       bool        `json:"-"`
 }
 
 type Report struct {

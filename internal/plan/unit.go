@@ -50,6 +50,7 @@ type Options struct {
 	External               []string
 	Keep                   []manifest.Entry
 	Overwrite              []UnitRef
+	Release                []UnitRef
 }
 
 type UnitRef struct{ Path, Key string }
