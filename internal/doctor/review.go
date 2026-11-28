@@ -153,21 +153,27 @@ func (d *doctor) resolve(f drift.Finding, s *staged) error {
 		if ok {
 			return d.acknowledge(f, s)
 		}
-	case drift.KindSharedConflict:
-		if f.Copy == "" {
-			return nil
-		}
-		question, release := fmt.Sprintf(questionRemoveCopy, f.Name, f.Copy, f.Tool), true
-		if adapter.AdoptedCopy(f.Detail) {
-			question, release = fmt.Sprintf(questionStopManaging, f.Name, f.Copy, cmp.Or(f.Overrides, otherDefinition)), false
-		}
-		ok, err := d.p.Confirm(question, release)
-		if err != nil {
-			return err
-		}
-		if ok {
-			s.release = append(s.release, f.Item)
-		}
+	case drift.KindSharedConflict, drift.KindInfo:
+		return d.resolveCopy(f, s)
+	}
+	return nil
+}
+
+func (d *doctor) resolveCopy(f drift.Finding, s *staged) error {
+	adopted := adapter.AdoptedCopy(f.Detail)
+	if f.Copy == "" || f.Kind == drift.KindInfo && !adopted {
+		return nil
+	}
+	question, release := fmt.Sprintf(questionRemoveCopy, f.Name, f.Copy, f.Tool), true
+	if adopted {
+		question, release = fmt.Sprintf(questionStopManaging, f.Name, f.Copy, cmp.Or(f.Overrides, otherDefinition)), false
+	}
+	ok, err := d.p.Confirm(question, release)
+	if err != nil {
+		return err
+	}
+	if ok {
+		s.release = append(s.release, f.Item)
 	}
 	return nil
 }

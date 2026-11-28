@@ -9,7 +9,9 @@ import (
 
 	"github.com/antonL95/promptstor/internal/backup"
 	"github.com/antonL95/promptstor/internal/doctor"
+	"github.com/antonL95/promptstor/internal/manifest"
 	"github.com/antonL95/promptstor/internal/paths"
+	"github.com/antonL95/promptstor/internal/plan"
 )
 
 const dotfilesServers = `{
@@ -170,6 +172,27 @@ func TestDoctorRemovesTheOwnedShadowCopy(t *testing.T) {
 
 func adoptedShadowCopy(t *testing.T) (paths.Env, string, string) {
 	t.Helper()
+	env, linked, jsonc := adoptedCopyBesideDotfiles(t)
+	items, err := filepath.Glob(filepath.Join(env.LibraryDir(), "mcp", "*.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed := false
+	for _, path := range items {
+		data := read(t, path)
+		if strings.Contains(data, "example-tracker") {
+			write(t, path, strings.Replace(data, "--verbose", "--loud", 1))
+			changed = true
+		}
+	}
+	if !changed {
+		t.Fatalf("setup: no library tracker in %v", items)
+	}
+	return env, linked, jsonc
+}
+
+func adoptedCopyBesideDotfiles(t *testing.T) (paths.Env, string, string) {
+	t.Helper()
 	env := fixtureHome(t)
 	config := filepath.Join(env.Home, ".config", "opencode")
 	jsonc := filepath.Join(config, "opencode.jsonc")
@@ -191,22 +214,58 @@ func adoptedShadowCopy(t *testing.T) (paths.Env, string, string) {
 	if err := os.Symlink(dotfiles, linked); err != nil {
 		t.Fatal(err)
 	}
-	items, err := filepath.Glob(filepath.Join(env.LibraryDir(), "mcp", "*.yaml"))
+	return env, linked, jsonc
+}
+
+func managesTracker(t *testing.T, env paths.Env, jsonc string) bool {
+	t.Helper()
+	m, err := manifest.Load(env.ManifestPath())
 	if err != nil {
 		t.Fatal(err)
 	}
-	changed := false
-	for _, path := range items {
-		data := read(t, path)
-		if strings.Contains(data, "example-tracker") {
-			write(t, path, strings.Replace(data, "--verbose", "--loud", 1))
-			changed = true
-		}
+	_, found := m.Get(jsonc, manifest.UnitJSON, "/mcp/servers/tracker")
+	return found
+}
+
+func TestAdoptedCopyEqualToTheLibraryStaysManagedUntilAsked(t *testing.T) {
+	for name, c := range map[string]struct {
+		answers []answer
+		yes     bool
+		managed bool
+	}{
+		"yes flag":      {yes: true, managed: true},
+		"no answer":     {answers: []answer{{syncNow, "yes"}}, managed: true},
+		"stop managing": {answers: []answer{{stopManaging, "yes"}, {syncNow, "yes"}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env, linked, jsonc := adoptedCopyBesideDotfiles(t)
+			before := read(t, jsonc)
+			if !managesTracker(t, env, jsonc) {
+				t.Fatal("setup: the first run did not adopt the copy")
+			}
+			s := &script{answers: c.answers}
+
+			var p doctor.Prompter = s
+			if c.yes {
+				p = doctor.LinePrompter(strings.NewReader(""), io.Discard, false, true)
+			}
+			out, _ := run(t, env, p, doctor.Options{Yes: c.yes})
+			if _, _, err := newEngine(t, env).Sync("", plan.Options{}); err != nil {
+				t.Fatal(err)
+			}
+
+			if got := managesTracker(t, env, jsonc); got != c.managed {
+				t.Errorf("managed %v, want %v:\n%s", got, c.managed, out)
+			}
+			if read(t, jsonc) != before {
+				t.Errorf("the adopted copy changed:\n%s", read(t, jsonc))
+			}
+			question := stopManaging + " tracker in " + jsonc + "? The text stays and keeps overriding " + linked
+			if !c.yes && !s.wasAsked(question) {
+				t.Errorf("questions %v, want %q", s.asked, question)
+			}
+		})
 	}
-	if !changed {
-		t.Fatalf("setup: no library tracker in %v", items)
-	}
-	return env, linked, jsonc
 }
 
 func TestConflictNamesAnAdoptedCopyAsTheUsersOwn(t *testing.T) {
