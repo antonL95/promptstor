@@ -258,8 +258,8 @@ func TestSymlinkOutsideTheRepositoryFailsAndIsNotFollowed(t *testing.T) {
 	}
 }
 
-func TestSymlinkInsideTheRepositoryIsANote(t *testing.T) {
-	root := repo(t)
+func linkClaudeMD(t *testing.T, root string) {
+	t.Helper()
 	claude := filepath.Join(root, "CLAUDE.md")
 	if err := os.Remove(claude); err != nil && !os.IsNotExist(err) {
 		t.Fatal(err)
@@ -267,6 +267,14 @@ func TestSymlinkInsideTheRepositoryIsANote(t *testing.T) {
 	if err := os.Symlink("AGENTS.md", claude); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestClaudeMDLinkedToAGENTSMDIsANote(t *testing.T) {
+	root := repo(t)
+	if err := os.Remove(filepath.Join(root, ".promptstor", "rules", "claude-notes.md")); err != nil {
+		t.Fatal(err)
+	}
+	linkClaudeMD(t, root)
 
 	code, out := check(t, root)
 
@@ -274,9 +282,89 @@ func TestSymlinkInsideTheRepositoryIsANote(t *testing.T) {
 		t.Fatalf("code %d, output:\n%s", code, out)
 	}
 	wantAll(t, out, "note: CLAUDE.md: symlinked -> AGENTS.md", "in sync\n")
-	if strings.Contains(out, "blocked: CLAUDE.md") {
-		t.Errorf("symlink inside the repository is a problem:\n%s", out)
+}
+
+func TestClaudeOnlyRulesFailThroughALinkedClaudeMD(t *testing.T) {
+	root := repo(t)
+	linkClaudeMD(t, root)
+
+	code, out := check(t, root)
+
+	if code != 1 {
+		t.Fatalf("code %d, output:\n%s", code, out)
 	}
+	wantAll(t, out, "differs: CLAUDE.md")
+}
+
+func TestLinkThatCannotBeComparedStaysAProblem(t *testing.T) {
+	root := repo(t)
+	if err := os.MkdirAll(filepath.Join(root, "docs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	claude := filepath.Join(root, "CLAUDE.md")
+	if err := os.Remove(claude); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("docs", claude); err != nil {
+		t.Fatal(err)
+	}
+
+	code, out := check(t, root)
+
+	if code != 1 {
+		t.Fatalf("code %d, output:\n%s", code, out)
+	}
+	wantAll(t, out, "blocked: CLAUDE.md: symlinked -> docs (the target cannot be read: not a regular file)")
+}
+
+func TestSymlinkedFolderInsideTheRepositoryIsComparedThroughItsTarget(t *testing.T) {
+	linkFolder := func(t *testing.T) string {
+		t.Helper()
+		root := repo(t)
+		target := filepath.Join(root, "config", "claude")
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(filepath.Join(root, ".claude"), target); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join("config", "claude"), filepath.Join(root, ".claude")); err != nil {
+			t.Fatal(err)
+		}
+		return root
+	}
+	t.Run("unchanged", func(t *testing.T) {
+		root := linkFolder(t)
+
+		code, out := check(t, root)
+
+		if code != 0 {
+			t.Fatalf("code %d, output:\n%s", code, out)
+		}
+		wantAll(t, out, "in sync\n")
+	})
+	t.Run("edited target", func(t *testing.T) {
+		root := linkFolder(t)
+		write(t, root, "config/claude/skills/release-notes/SKILL.md", "edited by hand\n")
+
+		code, out := check(t, root)
+
+		if code != 1 {
+			t.Fatalf("code %d, output:\n%s", code, out)
+		}
+		wantAll(t, out, "differs: .claude/skills/release-notes/SKILL.md")
+	})
+	t.Run("missing deny", func(t *testing.T) {
+		root := linkFolder(t)
+		write(t, root, ".promptstor/permissions/no-force-push.yaml", "promptstor:\n  id: ps_00000000000000000000000C32\n  targets:\n    include:\n      - claude-code\ndeny_commands:\n  - git push --force\n")
+
+		code, out := check(t, root)
+
+		if code != 1 {
+			t.Fatalf("code %d, output:\n%s", code, out)
+		}
+		wantAll(t, out, "missing: .claude/settings.json")
+	})
 }
 
 func TestNeverPrintsSecretValues(t *testing.T) {

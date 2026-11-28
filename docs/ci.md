@@ -56,7 +56,7 @@ promptstor check --ci --dir path/to/repository
 
 For each difference the command prints a unified diff from the committed content to the generated content. For JSON and TOML entries it prints only the generated entry, because the committed one might hold a secret.
 
-Lines that start with `note:` describe items a tool cannot fully express, or a file that is a symlink to another file inside the repository (such as `CLAUDE.md` pointing at `AGENTS.md`). They do not fail the check. Lines that start with `blocked:` do, including a symlink whose target lies outside the repository.
+Lines that start with `note:` describe items a tool cannot fully express, or a file that is a symlink to another file inside the repository. They do not fail the check by themselves. For such a symlink the check compares what PromptStor would write there with the content of the target, read only, so a missing deny or a changed skill behind a linked folder still fails. `CLAUDE.md` linked to `AGENTS.md` passes when the only thing Claude Code needs in `CLAUDE.md` is the import of `AGENTS.md`; rules meant only for Claude Code make it fail, because the link cannot carry them. Lines that start with `blocked:` fail the check, including a symlink whose target lies outside the repository or cannot be read as a file.
 
 ## Acknowledging a blocking limitation
 
