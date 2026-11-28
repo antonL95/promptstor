@@ -34,7 +34,7 @@ func (d *doctor) printPreview(s *firstRunState, p engine.Plan) error {
 	if d.w.err != nil {
 		return d.w.done()
 	}
-	if _, err := preview.Plan(d.w.w, p, true); err != nil {
+	if _, err := preview.Plan(d.w.w, p, preview.Options{Diffs: true}); err != nil {
 		return err
 	}
 	d.printNotes(p)

@@ -1,8 +1,16 @@
 package plan
 
-import "github.com/antonL95/promptstor/internal/fsx"
+import (
+	"strings"
+
+	"github.com/antonL95/promptstor/internal/fsx"
+)
 
 const ReasonExternal = "managed externally: "
+
+func (c FileChange) Informational() bool {
+	return strings.HasPrefix(c.Blocked, ReasonSymlinked) || strings.HasPrefix(c.Blocked, ReasonExternal)
+}
 
 func ExternalFor(external []string, path string) (string, bool) {
 	return fsx.Within(external, path)

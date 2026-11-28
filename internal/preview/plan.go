@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strings"
 
 	"github.com/antonL95/promptstor/internal/adapter"
 	"github.com/antonL95/promptstor/internal/engine"
@@ -22,21 +23,24 @@ func (p *writer) printf(format string, args ...any) {
 	}
 }
 
-func Plan(out io.Writer, p engine.Plan, diffs bool) (int, error) {
+type Options struct{ Diffs, Verbose bool }
+
+func Plan(out io.Writer, p engine.Plan, opt Options) (int, error) {
 	w := &writer{w: out}
-	changing, blocked := 0, 0
+	changing := 0
 	for _, c := range p.Changes {
 		if c.Blocked == "" && c.Op != plan.OpNoop {
 			changing++
 			if c.EditedByHand {
 				w.printf("deleting a file edited by hand: %s\n", c.Path)
 			}
-			if diffs {
+			if opt.Diffs {
 				w.printf("%s", Change(c))
 			}
 		}
 	}
-	blocked = blockedList(w, p.Changes)
+	blocked := blockedList(w, p.Changes)
+	skippedList(w, p.Changes, opt.Verbose)
 	if len(p.Violations) > 0 {
 		w.printf("locked:\n")
 		for _, v := range p.Violations {
@@ -52,31 +56,46 @@ func Plan(out io.Writer, p engine.Plan, diffs bool) (int, error) {
 }
 
 func blockedList(w *writer, changes []plan.FileChange) int {
-	links := map[string]int{}
-	for _, c := range changes {
-		if c.Blocked != "" && c.Link != "" {
-			links[c.Link]++
-		}
-	}
 	blocked := 0
 	for _, c := range changes {
-		if c.Blocked == "" {
+		if c.Blocked == "" || c.Informational() {
 			continue
 		}
 		if blocked == 0 {
 			w.printf("blocked:\n")
 		}
 		blocked++
-		count, grouped := links[c.Link]
-		switch {
-		case c.Link == "":
-			w.printf("  %s: %s\n", c.Path, c.Blocked)
-		case grouped:
-			w.printf("  %s (symlink to %s): %d %s\n", c.Link, c.LinkTarget, count, plural(count, "file", "files"))
-			delete(links, c.Link)
-		}
+		w.printf("  %s: %s\n", c.Path, c.Blocked)
 	}
 	return blocked
+}
+
+func skippedList(w *writer, changes []plan.FileChange, verbose bool) {
+	var symlinked, external []plan.FileChange
+	for _, c := range changes {
+		switch {
+		case !c.Informational():
+		case strings.HasPrefix(c.Blocked, plan.ReasonExternal):
+			external = append(external, c)
+		default:
+			symlinked = append(symlinked, c)
+		}
+	}
+	if !verbose {
+		if n := len(symlinked); n > 0 {
+			w.printf("skipped %d symlinked %s (see --verbose)\n", n, plural(n, "file", "files"))
+		}
+		if n := len(external); n > 0 {
+			w.printf("skipped %d %s managed externally (see --verbose)\n", n, plural(n, "file", "files"))
+		}
+		return
+	}
+	for i, c := range append(symlinked, external...) {
+		if i == 0 {
+			w.printf("skipped:\n")
+		}
+		w.printf("  %s: %s\n", c.Path, c.Blocked)
+	}
 }
 
 func plural(n int, one, many string) string {

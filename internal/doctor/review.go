@@ -81,7 +81,7 @@ func (d *doctor) review() (int, error) {
 		return 0, err
 	}
 	if d.w.err == nil {
-		if _, err := preview.Plan(d.w.w, p, true); err != nil {
+		if _, err := preview.Plan(d.w.w, p, preview.Options{Diffs: true}); err != nil {
 			return 0, err
 		}
 	}

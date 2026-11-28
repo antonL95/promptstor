@@ -139,6 +139,65 @@ func TestSyncBlockedFileExitsNonZero(t *testing.T) {
 	}
 }
 
+func linkIntoDotfiles(t *testing.T, env paths.Env, name string) {
+	t.Helper()
+	moved := filepath.Join(env.Home, "dotfiles", strings.TrimPrefix(name, "."))
+	if err := os.MkdirAll(filepath.Dir(moved), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(env.Home, name), moved); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(moved, filepath.Join(env.Home, name)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSyncSymlinkedToolFilesAreSkippedWithoutFailing(t *testing.T) {
+	env := cliHome(t)
+	linkIntoDotfiles(t, env, ".claude")
+
+	out, err := run(t, deps(env), "sync")
+
+	if err != nil {
+		t.Errorf("sync failed on symlinked files only: %v\n%s", err, out)
+	}
+	if !regexp.MustCompile(`(?m)^skipped \d+ symlinked files? \(see --verbose\)$`).MatchString(out) {
+		t.Errorf("no summary line:\n%s", out)
+	}
+	if strings.Contains(out, "blocked:\n") || strings.Contains(out, filepath.Join(env.Home, ".claude", "CLAUDE.md")+":") {
+		t.Errorf("symlinked files listed without --verbose:\n%s", out)
+	}
+
+	verbose, err := run(t, deps(env), "sync", "--dry-run", "--verbose")
+
+	if err != nil {
+		t.Errorf("verbose dry run failed: %v", err)
+	}
+	if !strings.Contains(verbose, "skipped:\n  "+filepath.Join(env.Home, ".claude")) {
+		t.Errorf("--verbose does not list the skipped files:\n%s", verbose)
+	}
+}
+
+func TestSyncFailsOnAHandWrittenFileBesideSymlinkedFiles(t *testing.T) {
+	env := cliHome(t)
+	linkIntoDotfiles(t, env, ".claude")
+	skill := filepath.Join(env.Home, ".agents", "skills", "release-notes", "SKILL.md")
+	writeFile(t, skill, "hand written\n")
+
+	out, err := run(t, deps(env), "sync")
+
+	if err == nil {
+		t.Errorf("sync exited zero with a hand written file in the way:\n%s", out)
+	}
+	if !strings.Contains(out, "blocked:\n  "+skill+": not created by promptstor") {
+		t.Errorf("hand written file not printed in full:\n%s", out)
+	}
+	if !strings.Contains(out, "symlinked file") {
+		t.Errorf("symlink summary missing:\n%s", out)
+	}
+}
+
 func TestSyncPrintsUnsupportedByToolAndItem(t *testing.T) {
 	env := cliHome(t)
 	writeFile(t, filepath.Join(env.LibraryDir(), "mcp", "example-docs.yaml"), "promptstor:\n  id: ps_0000000000000000000000CL13\ntransport: stdio\ncommand: example-docs-server\nenv:\n  EXAMPLE_TOKEN:\n    ref: keychain:example-service/example-account\n")

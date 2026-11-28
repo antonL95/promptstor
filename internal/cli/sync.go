@@ -14,6 +14,7 @@ import (
 
 type syncFlags struct {
 	dryRun         bool
+	verbose        bool
 	project        string
 	replaceSymlink []string
 }
@@ -29,6 +30,7 @@ func newSyncCommand(d Deps) *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&f.dryRun, "dry-run", false, "print the changes without writing them")
+	cmd.Flags().BoolVar(&f.verbose, "verbose", false, "list every symlinked or externally managed file that was skipped")
 	cmd.Flags().StringVar(&f.project, "project", "", "also sync the project in this directory")
 	cmd.Flags().StringArrayVar(&f.replaceSymlink, "replace-symlink", nil, "replace this symlink with a file")
 	return cmd
@@ -57,14 +59,14 @@ func runSync(w io.Writer, d Deps, f syncFlags) error {
 		if err != nil {
 			return err
 		}
-		blocked := printPlan(out, p)
+		blocked := printPlan(out, p, f.verbose)
 		return cmp.Or(out.done(), outcome(blocked))
 	}
 	result, p, err := e.Sync(root, opt)
 	if err != nil {
 		return err
 	}
-	blocked := printPlan(out, p)
+	blocked := printPlan(out, p, f.verbose)
 	if result.SnapshotID != "" {
 		out.printf("snapshot %s\n", result.SnapshotID)
 	}
@@ -81,11 +83,11 @@ func outcome(blocked int) error {
 	return nil
 }
 
-func printPlan(w *printer, p engine.Plan) int {
+func printPlan(w *printer, p engine.Plan, verbose bool) int {
 	if w.err != nil {
 		return 0
 	}
-	blocked, err := preview.Plan(w.w, p, true)
+	blocked, err := preview.Plan(w.w, p, preview.Options{Diffs: true, Verbose: verbose})
 	w.err = err
 	return blocked
 }
