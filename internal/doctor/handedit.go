@@ -21,6 +21,8 @@ const (
 	handRemove       = "Remove it anyway"
 
 	warnSecretEdit      = "The hand edit in %s looks like it holds a secret. Keeping it stores that text in the library (%s) and keeps the item only in %s, written to %s.\n"
+	warnLosesOne        = "%s loses this %s; its section is removed on the next sync.\n"
+	warnLoseMany        = "%s lose this %s; their sections are removed on the next sync.\n"
 	refuseProjectSecret = "The hand edit in %s looks like it holds a secret, and the project library is shared with the repository. It is left blocked: move the secret to an env variable first.\n"
 	questionKeepSecret  = "Keep it anyway?"
 	noteMovedSecret     = "The secret in %s was moved to a reference. Set %s in your environment; the file is rewritten to use the reference instead of the value.\n"
@@ -97,15 +99,41 @@ func (d *doctor) keepSecret(f drift.Finding, items []stagedItem) (bool, error) {
 		return false, nil
 	}
 	tools := strings.Split(f.Tool, ",")
-	var stored []string
+	var stored, losing []string
 	for i := range items {
+		if !holdsSecret(items[i].it) {
+			continue
+		}
+		losing = append(losing, d.receivers(items[i].it, tools)...)
 		items[i].it.Targets = library.Targets{Include: slices.Clone(tools)}
 		if path, err := library.ItemPath(items[i].dir, items[i].it); err == nil {
 			stored = append(stored, path)
 		}
 	}
 	d.w.printf(warnSecretEdit, f.Path, strings.Join(stored, ", "), strings.Join(tools, ", "), f.Path)
+	slices.Sort(losing)
+	switch losing = slices.Compact(losing); len(losing) {
+	case 0:
+	case 1:
+		d.w.printf(warnLosesOne, losing[0], kindLabel(items[0].it.Kind))
+	default:
+		d.w.printf(warnLoseMany, strings.Join(losing, " and "), kindLabel(items[0].it.Kind))
+	}
 	return d.p.Confirm(questionKeepSecret, false)
+}
+
+func (d *doctor) receivers(it library.Item, except []string) []string {
+	candidates := it.Targets.Include
+	if len(candidates) == 0 {
+		candidates = d.e.Config.Tools
+	}
+	var tools []string
+	for _, tool := range candidates {
+		if !slices.Contains(except, tool) && !slices.Contains(it.Targets.Exclude, tool) && d.supports(tool, it.Kind) {
+			tools = append(tools, tool)
+		}
+	}
+	return tools
 }
 
 func holdsSecret(it library.Item) bool {

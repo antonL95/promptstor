@@ -729,6 +729,18 @@ func TestKeepingAHandEditWithASecretAsksFirst(t *testing.T) {
 			if !strings.Contains(out, claudeMD(env)) || !strings.Contains(out, filepath.Join(env.LibraryDir(), "rules")) {
 				t.Errorf("the warning does not name the files the text goes to:\n%s", out)
 			}
+			if !strings.Contains(out, "codex and gemini-cli lose this rule; their sections are removed on the next sync") {
+				t.Errorf("the warning does not say which tools lose the rule:\n%s", out)
+			}
+			codex := read(t, codexMD(env))
+			if !strings.Contains(codex, "Read the whole diff before commenting.") || !strings.Contains(codex, "Prefer short functions") {
+				t.Errorf("rules without the secret were narrowed too:\n%s", codex)
+			}
+			for _, name := range []string{"Code review", "Style"} {
+				if other, _ := libraryItem(t, env, library.KindRule, name); len(other.Targets.Include) != 0 {
+					t.Errorf("%s targets %v, want unchanged", name, other.Targets.Include)
+				}
+			}
 		})
 	}
 }
