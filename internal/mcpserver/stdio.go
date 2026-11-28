@@ -5,20 +5,23 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"strconv"
 	"sync"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
+const drainLimit = 30 * time.Second
+
 func StdioTransport(ctx context.Context, r io.Reader, w io.Writer) mcp.Transport {
-	p := &pending{ids: map[string]bool{}, ctx: ctx}
+	return newStdioTransport(ctx, r, w, drainLimit)
+}
+
+func newStdioTransport(ctx context.Context, r io.Reader, w io.Writer, limit time.Duration) mcp.Transport {
+	p := &pending{ids: map[string]bool{}, ctx: ctx, limit: limit, done: make(chan struct{}), stopped: make(chan struct{})}
 	p.cond = sync.NewCond(&p.mu)
-	go func() {
-		<-ctx.Done()
-		p.mu.Lock()
-		p.cond.Broadcast()
-		p.mu.Unlock()
-	}()
+	go p.watch()
 	return &mcp.IOTransport{
 		Reader: &drainingReader{r: r, p: p},
 		Writer: &answeringWriter{w: w, p: p},
@@ -26,10 +29,49 @@ func StdioTransport(ctx context.Context, r io.Reader, w io.Writer) mcp.Transport
 }
 
 type pending struct {
-	mu   sync.Mutex
-	cond *sync.Cond
-	ids  map[string]bool
-	ctx  context.Context
+	mu      sync.Mutex
+	cond    *sync.Cond
+	ids     map[string]bool
+	ctx     context.Context
+	limit   time.Duration
+	broken  bool
+	expired bool
+	done    chan struct{}
+	once    sync.Once
+	stopped chan struct{}
+}
+
+func (p *pending) watch() {
+	defer close(p.stopped)
+	select {
+	case <-p.ctx.Done():
+	case <-p.done:
+	}
+	p.mu.Lock()
+	p.cond.Broadcast()
+	p.mu.Unlock()
+}
+
+func (p *pending) stop() {
+	p.once.Do(func() { close(p.done) })
+}
+
+func (p *pending) fail() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.broken = true
+	p.cond.Broadcast()
+}
+
+func idKey(id json.RawMessage) string {
+	var value any
+	if json.Unmarshal(id, &value) != nil {
+		return string(id)
+	}
+	if number, ok := value.(float64); ok {
+		return strconv.FormatFloat(number, 'g', -1, 64)
+	}
+	return string(id)
 }
 
 type envelope struct {
@@ -46,9 +88,9 @@ func (p *pending) received(line []byte) {
 	for _, e := range envelopes(line) {
 		switch {
 		case e.Method == "notifications/cancelled" && len(e.Params.RequestID) > 0:
-			delete(p.ids, string(e.Params.RequestID))
+			delete(p.ids, idKey(e.Params.RequestID))
 		case e.Method != "" && len(e.ID) > 0 && string(e.ID) != "null":
-			p.ids[string(e.ID)] = true
+			p.ids[idKey(e.ID)] = true
 		}
 	}
 	p.cond.Broadcast()
@@ -59,16 +101,28 @@ func (p *pending) answered(line []byte) {
 	defer p.mu.Unlock()
 	for _, e := range envelopes(line) {
 		if e.Method == "" && len(e.ID) > 0 {
-			delete(p.ids, string(e.ID))
+			delete(p.ids, idKey(e.ID))
 		}
 	}
 	p.cond.Broadcast()
 }
 
 func (p *pending) wait() {
+	timer := time.AfterFunc(p.limit, func() {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		p.expired = true
+		p.cond.Broadcast()
+	})
+	defer timer.Stop()
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	for len(p.ids) > 0 && p.ctx.Err() == nil {
+	for len(p.ids) > 0 && p.ctx.Err() == nil && !p.broken && !p.expired {
+		select {
+		case <-p.done:
+			return
+		default:
+		}
 		p.cond.Wait()
 	}
 }
@@ -134,7 +188,10 @@ func (d *drainingReader) Read(b []byte) (int, error) {
 	return n, err
 }
 
-func (d *drainingReader) Close() error { return nil }
+func (d *drainingReader) Close() error {
+	d.p.stop()
+	return nil
+}
 
 type answeringWriter struct {
 	w     io.Writer
@@ -145,6 +202,9 @@ type answeringWriter struct {
 func (a *answeringWriter) Write(b []byte) (int, error) {
 	n, err := a.w.Write(b)
 	a.lines.feed(b[:n], a.p.answered)
+	if err != nil {
+		a.p.fail()
+	}
 	return n, err
 }
 
