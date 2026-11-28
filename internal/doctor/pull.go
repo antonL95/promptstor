@@ -27,9 +27,20 @@ func (d *doctor) pull(scopes []scopeImports, primary string, selected []string) 
 	for _, s := range scopes {
 		var picked []*candidate
 		for _, it := range s.byTool[primary].Items {
-			if it, ok := pullable(it, primary); ok && !covered(it, picked) {
-				picked = append(picked, sourcedCandidate(it, primary, s.target))
+			it, ok := pullable(it, primary)
+			if !ok || covered(it, picked) {
+				continue
 			}
+			if d.onlyIn(s, it, primary, selected) {
+				placed, err := d.placeRule(&it, primary)
+				if err != nil {
+					return nil, err
+				}
+				if !placed {
+					continue
+				}
+			}
+			picked = append(picked, sourcedCandidate(it, primary, s.target))
 		}
 		for _, tool := range selected {
 			if tool == primary {
@@ -40,7 +51,12 @@ func (d *doctor) pull(scopes []scopeImports, primary string, selected []string) 
 				if !ok || covered(it, picked) {
 					continue
 				}
-				ok, err := d.p.Confirm(fmt.Sprintf(questionPull, it.Kind, it.Name, tool, primary), true)
+				var err error
+				if d.onlyIn(s, it, tool, selected) {
+					ok, err = d.placeRule(&it, tool)
+				} else {
+					ok, err = d.p.Confirm(fmt.Sprintf(questionPull, it.Kind, it.Name, tool, primary), true)
+				}
 				if err != nil {
 					return nil, err
 				}

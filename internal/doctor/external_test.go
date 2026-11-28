@@ -18,12 +18,12 @@ func TestDoctorMarksExternalAndSkipsIt(t *testing.T) {
 	env := fixtureHome(t)
 	codex := read(t, codexMD(env))
 
-	out, s := firstRun(t, env, answer{otherWriter, codexMD(env)})
+	out, s := firstRun(t, env, answer{otherWriter, codexMD(env)}, answer{pulledCommits, "share with all selected tools"})
 
 	if !s.wasAsked("PromptStor would change these files. " + otherWriter + " PromptStor will leave those alone.") {
 		t.Fatalf("external question not asked: %v", s.asked)
 	}
-	pull := slices.IndexFunc(s.asked, func(q string) bool { return strings.Contains(q, `Pull rule "Commits"`) })
+	pull := slices.IndexFunc(s.asked, func(q string) bool { return strings.Contains(q, pulledCommits) })
 	ext := slices.IndexFunc(s.asked, func(q string) bool { return strings.Contains(q, otherWriter) })
 	moved := slices.IndexFunc(s.asked, func(q string) bool { return strings.Contains(q, moveRules) })
 	if pull < 0 || pull > ext || (moved >= 0 && moved < ext) {

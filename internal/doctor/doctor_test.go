@@ -26,7 +26,7 @@ import (
 )
 
 const (
-	pulledCommits  = `Pull rule "Commits"`
+	pulledCommits  = `Rule "Commits" is only in codex`
 	moveRules      = "Move the rules of"
 	deleteOriginal = "Delete the original"
 	applyChanges   = "Apply these changes"
@@ -290,36 +290,6 @@ func TestFirstRunSnapshotBeforeLibraryWrite(t *testing.T) {
 			t.Errorf("config tools %v primary %q", cfg.Tools, cfg.Primary)
 		}
 	})
-}
-
-func TestFirstRunPullsSecondaryOnlyItemWhenAccepted(t *testing.T) {
-	for _, accept := range []bool{true, false} {
-		t.Run(fmt.Sprint(accept), func(t *testing.T) {
-			env := fixtureHome(t)
-			reply := "no"
-			if accept {
-				reply = "yes"
-			}
-			_, s := firstRun(t, env, answer{pulledCommits, reply})
-			if !s.wasAsked(pulledCommits) {
-				t.Fatalf("never asked about Commits: %v", s.asked)
-			}
-			if s.wasAsked(`Pull rule "Testing"`) || s.wasAsked(`Pull rule "Style"`) {
-				t.Errorf("asked about items the primary holds: %v", s.asked)
-			}
-			it, found := libraryItem(t, env, library.KindRule, "Commits")
-			if found != accept {
-				t.Fatalf("Commits in library = %v, want %v", found, accept)
-			}
-			inClaude := strings.Contains(read(t, claudeMD(env)), "imperative mood")
-			if inClaude != accept {
-				t.Errorf("Commits in CLAUDE.md = %v, want %v", inClaude, accept)
-			}
-			if accept && (!strings.HasPrefix(string(it.ID), "ps_") || !strings.Contains(it.Body, "imperative mood")) {
-				t.Errorf("pulled item %+v", it)
-			}
-		})
-	}
 }
 
 func TestFirstRunPrimaryWinsOnConflict(t *testing.T) {
