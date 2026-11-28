@@ -1,0 +1,109 @@
+package opencode_test
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/antonL95/promptstor/internal/adapter"
+	"github.com/antonL95/promptstor/internal/library"
+	"github.com/antonL95/promptstor/internal/plan"
+)
+
+const linkedServers = `{
+  "mcp": {
+    "servers": {
+      "tracker": { "type": "local", "command": ["example-tracker", "--verbose"], "environment": { "MODE": "readonly" } },
+      "docs": { "type": "remote", "url": "https://docs.example.com/mcp" }
+    }
+  }
+}
+`
+
+func linkedConfig(t *testing.T) (adapter.Target, string, string) {
+	t.Helper()
+	tg := emptyTarget(t, adapter.ScopeUser)
+	dotfiles := filepath.Join(tg.Env.Home, "dotfiles", "opencode.json")
+	write(t, dotfiles, linkedServers)
+	linked := configDir(tg, "opencode.json")
+	if err := os.MkdirAll(filepath.Dir(linked), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(dotfiles, linked); err != nil {
+		t.Fatal(err)
+	}
+	jsonc := configDir(tg, "opencode.jsonc")
+	write(t, jsonc, "{\n  \"$schema\": \"https://opencode.ai/config.json\"\n}\n")
+	return tg, linked, jsonc
+}
+
+func serversOf(items []library.Item) []library.Item {
+	var servers []library.Item
+	for i, it := range items {
+		if it.Kind == library.KindMCP {
+			it.ID = library.ID("ps_" + it.Name)
+			servers = append(servers, it)
+			items[i] = it
+		}
+	}
+	return servers
+}
+
+func TestServersInAnotherLoadedFileAreProvidedNotCopied(t *testing.T) {
+	tg, linked, jsonc := linkedConfig(t)
+	servers := serversOf(importFrom(t, tg).Items)
+	if len(servers) != 2 {
+		t.Fatalf("imported servers %+v", servers)
+	}
+
+	units, unsupported := export(t, tg, servers...)
+
+	for _, u := range units {
+		if u.Path == jsonc {
+			t.Errorf("wrote a shadow copy into opencode.jsonc: %s %s", u.Key, u.Content)
+		}
+	}
+	want := []adapter.Unsupported{
+		unsupportedFor("ps_docs", "docs", adapter.ReasonProvidedBy+linked, false),
+		unsupportedFor("ps_tracker", "tracker", adapter.ReasonProvidedBy+linked, false),
+	}
+	if !reflect.DeepEqual(unsupported, want) {
+		t.Errorf("unsupported %+v\nwant %+v", unsupported, want)
+	}
+	for _, change := range diff(t, units) {
+		if change.Op != plan.OpNoop || change.Blocked != "" {
+			t.Errorf("%s %s %q", change.Op, relative(tg, change.Path), change.Blocked)
+		}
+	}
+}
+
+func TestServerThatDiffersFromAnotherLoadedFileIsAConflict(t *testing.T) {
+	tg, linked, jsonc := linkedConfig(t)
+	servers := serversOf(importFrom(t, tg).Items)
+	for i := range servers {
+		if servers[i].Name == "tracker" {
+			changed := *servers[i].MCP
+			changed.Args = []string{"--quiet"}
+			servers[i].MCP = &changed
+		}
+	}
+
+	units, unsupported := export(t, tg, servers...)
+
+	for _, u := range units {
+		if u.Path == jsonc {
+			t.Errorf("wrote a second definition into opencode.jsonc: %s %s", u.Key, u.Content)
+		}
+	}
+	var conflict *adapter.Unsupported
+	for i, u := range unsupported {
+		if u.Name == "tracker" {
+			conflict = &unsupported[i]
+		}
+	}
+	if conflict == nil || !strings.HasPrefix(conflict.Reason, adapter.ReasonDefinedIn+linked) || !adapter.IsShadowConflict(*conflict) {
+		t.Errorf("tracker not reported as a conflict naming %s: %+v", linked, unsupported)
+	}
+}

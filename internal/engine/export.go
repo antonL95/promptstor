@@ -63,7 +63,7 @@ func (e Engine) export(t adapter.Target, a adapter.Adapter, items []library.Item
 		x.report(e.acknowledge(u, x))
 	}
 	for _, u := range x.unsupported {
-		if !slices.ContainsFunc(units, func(unit plan.Unit) bool { return slices.Contains(unit.Items, u.ItemID) }) {
+		if !adapter.Provided(u) && !slices.ContainsFunc(units, func(unit plan.Unit) bool { return slices.Contains(unit.Items, u.ItemID) }) {
 			x.held[u.ItemID] = true
 		}
 	}

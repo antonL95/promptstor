@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -24,7 +23,6 @@ const (
 	reasonNeedsSetup = "secret %s/%s needs setup before opencode can use it"
 	reasonReadsFile  = "the server uses {file:...}, which would make opencode read a local file into it"
 	reasonWouldDrop  = "mcp server %s has %s, which PromptStor would drop; set the server up by hand"
-	reasonShadowed   = "%s already defines mcp server %s and overrides the project file; not written"
 	reasonNested     = "mcp.servers in opencode.jsonc is itself a server named servers; rename it first"
 )
 
@@ -85,12 +83,12 @@ func (ex *exporter) server(it library.Item) {
 		return
 	}
 	existing := ex.servers[it.Name]
-	switch {
-	case ex.nested:
+	other, elsewhere := ex.elsewhere[it.Name]
+	if elsewhere {
+		existing = other
+	}
+	if ex.nested {
 		ex.report(it, reasonNested)
-		return
-	case ex.l.scope == adapter.ScopeProject && filepath.Dir(existing.path) == ex.l.content:
-		ex.report(it, fmt.Sprintf(reasonShadowed, projectDirName+"/"+filepath.Base(existing.path), it.Name))
 		return
 	}
 	rendered, reason := renderServer(*it.MCP)
@@ -113,7 +111,7 @@ func (ex *exporter) server(it library.Item) {
 			lost = append(lost, key)
 		}
 	}
-	if len(lost) > 0 {
+	if len(lost) > 0 && !elsewhere {
 		ex.report(it, fmt.Sprintf(reasonWouldDrop, it.Name, strings.Join(lost, ", ")))
 		return
 	}
@@ -125,6 +123,10 @@ func (ex *exporter) server(it library.Item) {
 	content, err := marshal(value)
 	if err != nil {
 		ex.report(it, err.Error())
+		return
+	}
+	if elsewhere {
+		ex.reportProvided(it, other, content, len(lost) == 0)
 		return
 	}
 	ex.add(plan.Unit{

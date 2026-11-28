@@ -39,8 +39,6 @@ Write a commit message.
 
 == json <home>/.config/opencode/opencode.jsonc key="/mcp/servers/remote" root=<home> mode=0644 items=ps_remote
 {"type":"remote","url":"https://mcp.example.com/mcp","headers":{"X-Team":"a"}}
-== json <home>/.config/opencode/opencode.jsonc key="/mcp/servers/tracker" root=<home> mode=0644 items=ps_mcp
-{"type":"local","command":["example-tracker","--verbose"],"environment":{"MODE":"readonly"},"disabled":false}
 == json-element <home>/.config/opencode/opencode.jsonc key="/permissions@#2996acc0923a35fca77c9586dd89b1b07faa3dff007845f5e8a38cff7e8be076" root=<home> mode=0644 items=ps_perm
 {"action":"shell","resource":"git push --force *","effect":"deny"}
 == json-element <home>/.config/opencode/opencode.jsonc key="/permissions@#6386578661bc3ad1418abd9c479c507987eebf8ae7a9cb43563ba8e1cfdc3bce" root=<home> mode=0644 items=ps_perm

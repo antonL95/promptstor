@@ -99,7 +99,7 @@ func (r *report) unsupported(all []adapter.Unsupported) {
 	})
 	for _, u := range slices.Compact(sorted) {
 		line := fmt.Sprintf("%s: %s: %s\n", u.Tool, cmp.Or(u.Name, string(u.ItemID)), u.Reason)
-		if u.Blocking {
+		if u.Blocking || adapter.IsShadowConflict(u) {
 			r.problem("blocked: %s", line)
 			continue
 		}

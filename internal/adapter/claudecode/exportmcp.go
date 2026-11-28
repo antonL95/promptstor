@@ -46,6 +46,9 @@ func (ex *exporter) server(it library.Item) {
 		ex.report(it, err.Error())
 		return
 	}
+	if ex.providedLocally(it, content) {
+		return
+	}
 	ex.add(plan.Unit{
 		Path:    ex.l.mcp,
 		Kind:    manifest.UnitJSON,

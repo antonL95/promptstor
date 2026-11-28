@@ -47,12 +47,48 @@ func Plan(out io.Writer, p engine.Plan, opt Options) (int, error) {
 			w.printf("  %s (%s): the %s layer cannot change it, %s\n", v.Name, v.ItemID, v.Layer, v.Reason)
 		}
 	}
-	withheld := unsupported(w, p.Unsupported)
-	w.printf("%d files to change, %d blocked, %d unsupported\n", changing, blocked, len(p.Unsupported))
+	provided, rest := splitProvided(p.Unsupported)
+	conflicts := providedList(w, provided)
+	withheld := unsupported(w, rest)
+	w.printf("%d files to change, %d blocked, %d unsupported\n", changing, blocked+conflicts, len(rest))
 	if w.err != nil {
 		return 0, fmt.Errorf("print: %w", w.err)
 	}
-	return blocked + len(p.Violations) + withheld, nil
+	return blocked + conflicts + len(p.Violations) + withheld, nil
+}
+
+func splitProvided(report []adapter.Unsupported) (provided, rest []adapter.Unsupported) {
+	for _, u := range report {
+		if adapter.Provided(u) || adapter.IsShadowConflict(u) {
+			provided = append(provided, u)
+			continue
+		}
+		rest = append(rest, u)
+	}
+	return provided, rest
+}
+
+func providedList(w *writer, report []adapter.Unsupported) int {
+	sorted := slices.Clone(report)
+	slices.SortStableFunc(sorted, func(a, b adapter.Unsupported) int {
+		return cmp.Or(cmp.Compare(a.Tool, b.Tool), cmp.Compare(a.Name, b.Name))
+	})
+	conflicts := 0
+	for _, u := range sorted {
+		if adapter.Provided(u) {
+			w.printf("%s: %s %s\n", u.Tool, cmp.Or(u.Name, string(u.ItemID)), u.Reason)
+		}
+	}
+	for _, u := range sorted {
+		if adapter.IsShadowConflict(u) {
+			if conflicts == 0 {
+				w.printf("conflicts:\n")
+			}
+			conflicts++
+			w.printf("  %s: %s: %s\n", u.Tool, cmp.Or(u.Name, string(u.ItemID)), u.Reason)
+		}
+	}
+	return conflicts
 }
 
 func blockedList(w *writer, changes []plan.FileChange) int {

@@ -2,6 +2,7 @@ package claudecode
 
 import (
 	"cmp"
+	"encoding/json"
 	"slices"
 
 	"github.com/antonL95/promptstor/internal/adapter"
@@ -24,6 +25,7 @@ type exporter struct {
 	units         []plan.Unit
 	unsupported   []adapter.Unsupported
 	existingRules map[string][]string
+	local         map[string]json.RawMessage
 }
 
 func (Adapter) Export(t adapter.Target, items []library.Item) ([]plan.Unit, []adapter.Unsupported, error) {

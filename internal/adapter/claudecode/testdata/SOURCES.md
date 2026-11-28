@@ -51,5 +51,7 @@ Checked on 2026-11-27 against code.claude.com/docs (current pages, versions up t
 ## Still unconfirmed
 
 - Top level `mcpServers` in `~/.claude.json` for user scope. MCP only says user servers are "stored in ~/.claude.json". The location is observed on real machines and was chosen by the maintainer; the backup entry for the file is limited to `/mcpServers`.
+- Which definition wins when a local scope server in `~/.claude.json` (`projects.<path>.mcpServers`) and a project server in `.mcp.json` share a name. Because the order is unconfirmed, the project export never writes such a server into `.mcp.json`. It reports it as `provided by ~/.claude.json` when both are equal and as a conflict when they differ.
+- Hooks in `.claude/settings.local.json`: the adapter neither imports nor compares them, so a hook kept there by hand can run next to an equal one PromptStor writes into `.claude/settings.json`.
 - Import cycles: MEM does not describe them. The resolver stops at the second visit and reports the import as `cycle`.
 - `CLAUDE_CONFIG_DIR` moves `~/.claude` and `~/.claude.json` (DIR, SET). The adapter does not follow it; Import reports a note when it is set.

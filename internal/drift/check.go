@@ -270,6 +270,10 @@ func unsupportedFindings(report []adapter.Unsupported) []Finding {
 		switch {
 		case u.Blocking:
 			kind = KindAckRequired
+		case adapter.Provided(u):
+			kind = KindInfo
+		case adapter.IsShadowConflict(u):
+			kind = KindSharedConflict
 		case strings.HasPrefix(u.Reason, engine.ReasonNeedsSetup):
 			kind = KindNeedsSetup
 		}

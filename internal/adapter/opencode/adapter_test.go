@@ -345,7 +345,11 @@ func TestExportUserScope(t *testing.T) {
 	items := libraryItems()
 	units, unsupported := export(t, tg, items...)
 	testenv.Golden(t, "testdata/golden/units-user.txt", describe(tg, units))
-	if want := []adapter.Unsupported{unsupportedFor("ps_perm", "Guard", partialReason, true)}; !reflect.DeepEqual(unsupported, want) {
+	reported := []adapter.Unsupported{
+		unsupportedFor("ps_perm", "Guard", partialReason, true),
+		unsupportedFor("ps_mcp", "tracker", adapter.ShadowConflict(configDir(tg, "opencode.json"), adapter.OpenCode), false),
+	}
+	if !reflect.DeepEqual(unsupported, reported) {
 		t.Errorf("unsupported %+v", unsupported)
 	}
 	if !reflect.DeepEqual(items, libraryItems()) {
@@ -407,7 +411,8 @@ func TestWritesOnlyJSONC(t *testing.T) {
 				t.Errorf("%s writes opencode.json", scope)
 			}
 		}
-		if configs != 8 {
+		want := map[adapter.Scope]int{adapter.ScopeUser: 7, adapter.ScopeProject: 8}
+		if configs != want[scope] {
 			t.Errorf("%s config units %d", scope, configs)
 		}
 	}
@@ -441,12 +446,12 @@ func TestPermissionRulesAppendedLast(t *testing.T) {
 
 func TestJSONCCommentsKept(t *testing.T) {
 	tg := target(t, "basic", adapter.ScopeUser, adapter.OpenCode)
-	units, _ := export(t, tg, guard([]string{"rm -rf"}, nil), server("ps_mcp", "tracker", local("example-tracker")))
+	units, _ := export(t, tg, guard([]string{"rm -rf"}, nil), server("ps_mcp", "notes", local("example-notes")))
 	changes := diff(t, units)
 	if len(changes) != 1 || changes[0].Blocked != "" {
 		t.Fatalf("changes %+v", changes)
 	}
-	for _, kept := range []string{"// local additions go here", `"$schema": "https://opencode.ai/config.json"`, `"rm -rf *"`, `"example-tracker"`} {
+	for _, kept := range []string{"// local additions go here", `"$schema": "https://opencode.ai/config.json"`, `"rm -rf *"`, `"example-notes"`} {
 		if !bytes.Contains(changes[0].After, []byte(kept)) {
 			t.Errorf("missing %s in\n%s", kept, changes[0].After)
 		}
@@ -556,8 +561,7 @@ func TestNestedModeFilesIgnored(t *testing.T) {
 
 func TestServerSettingsKept(t *testing.T) {
 	tg := emptyTarget(t, adapter.ScopeUser)
-	write(t, configDir(tg, "opencode.json"), `{"mcp":{"docs":{"type":"local","command":["old"],"enabled":false,"timeout":5000},"signed":{"type":"remote","url":"https://signed.example.com","oauth":{"clientId":"a","clientSecret":"fixture-oauth-secret"}}}}`)
-	write(t, configDir(tg, "opencode.jsonc"), `{"mcp":{"servers":{"kept":{"type":"local","command":["old"],"cwd":"tools","codemode":false}}}}`)
+	write(t, configDir(tg, "opencode.jsonc"), `{"mcp":{"docs":{"type":"local","command":["old"],"enabled":false,"timeout":5000},"signed":{"type":"remote","url":"https://signed.example.com","oauth":{"clientId":"a","clientSecret":"fixture-oauth-secret"}},"servers":{"kept":{"type":"local","command":["old"],"cwd":"tools","codemode":false}}}}`)
 	units, unsupported := export(t, tg,
 		server("ps_docs", "docs", local("new")),
 		server("ps_kept", "kept", local("new")),
@@ -583,7 +587,7 @@ func TestServerSettingsKept(t *testing.T) {
 func TestShadowedByDotOpencode(t *testing.T) {
 	tg := target(t, "basic", adapter.ScopeProject, adapter.OpenCode)
 	units, unsupported := export(t, tg, server("ps_lint", "lint", local("example-lint")))
-	want := []adapter.Unsupported{unsupportedFor("ps_lint", "lint", ".opencode/opencode.jsonc already defines mcp server lint and overrides the project file; not written", false)}
+	want := []adapter.Unsupported{unsupportedFor("ps_lint", "lint", adapter.ShadowConflict(filepath.Join(tg.ProjectRoot, ".opencode", "opencode.jsonc"), adapter.OpenCode), false)}
 	if len(units) != 0 || !reflect.DeepEqual(unsupported, want) {
 		t.Errorf("units %s unsupported %+v", describe(tg, units), unsupported)
 	}
