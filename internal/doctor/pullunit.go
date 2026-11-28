@@ -46,17 +46,39 @@ func (d *doctor) pullUnit(f drift.Finding) ([]stagedItem, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%s %q: %w", current.Kind, current.Name, err)
 		}
-		updated := current
-		updated.Body = match.Body
-		if match.Description != "" {
-			updated.Description = match.Description
-		}
-		if current.Kind == library.KindSkill {
-			updated.Files = maps.Clone(match.Files)
-		}
-		items = append(items, stagedItem{dir: dir, it: updated})
+		items = append(items, stagedItem{dir: dir, it: pulled(current, match, entry.Tools())})
 	}
 	return items, nil
+}
+
+func pulled(current, match library.Item, tools []string) library.Item {
+	updated := current
+	switch current.Kind {
+	case library.KindMCP, library.KindHook, library.KindPermission:
+		updated.MCP = match.MCP
+		updated.Portable = match.Portable
+		updated.Native = maps.Clone(current.Native)
+		for _, tool := range tools {
+			native, found := match.Native[tool]
+			switch {
+			case found && updated.Native == nil:
+				updated.Native = map[string]any{tool: native}
+			case found:
+				updated.Native[tool] = native
+			default:
+				delete(updated.Native, tool)
+			}
+		}
+		return updated
+	}
+	updated.Body = match.Body
+	if match.Description != "" {
+		updated.Description = match.Description
+	}
+	if current.Kind == library.KindSkill {
+		updated.Files = maps.Clone(match.Files)
+	}
+	return updated
 }
 
 func (d *doctor) ownedEntry(f drift.Finding) (manifest.Entry, error) {
@@ -65,7 +87,7 @@ func (d *doctor) ownedEntry(f drift.Finding) (manifest.Entry, error) {
 		return manifest.Entry{}, err
 	}
 	at := slices.IndexFunc(m.Entries, func(e manifest.Entry) bool {
-		return e.Path == f.Path && (f.Item == "" || slices.Contains(e.Items, f.Item))
+		return e.Path == f.Path && (f.Key == "" || e.Key == f.Key) && (f.Item == "" || slices.Contains(e.Items, f.Item))
 	})
 	if at < 0 {
 		return manifest.Entry{}, errNotOwned

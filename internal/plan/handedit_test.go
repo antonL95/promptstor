@@ -126,9 +126,11 @@ func TestRemovingAUnitEditedByHand(t *testing.T) {
 		blocked string
 		after   string
 	}{
-		"blocked":   {blocked: plan.ReasonEditedByHand + " (/a)"},
-		"overwrite": {after: "b", opt: func(path string) plan.Options { return plan.Options{Overwrite: []plan.UnitRef{{Path: path, Key: "/a"}}} }},
-		"release":   {after: "keep", opt: func(path string) plan.Options { return plan.Options{Release: []plan.UnitRef{{Path: path, Key: "/a"}}} }},
+		"blocked": {blocked: plan.ReasonEditedByHand + " (/a)"},
+		"overwrite": {after: "b", opt: func(path string) plan.Options {
+			return plan.Options{Overwrite: []plan.UnitRef{{Path: path, Key: "/a"}}}
+		}},
+		"release": {after: "keep", opt: func(path string) plan.Options { return plan.Options{Release: []plan.UnitRef{{Path: path, Key: "/a"}}} }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			path, m, units, _ := handEditedSettings(t)

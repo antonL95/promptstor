@@ -684,6 +684,63 @@ func TestHandEditedFileBeingRemovedIsKeptOrRemovedOnRequest(t *testing.T) {
 	}
 }
 
+func TestKeepingAHandEditPullsStructuredItems(t *testing.T) {
+	for name, c := range map[string]struct {
+		path     func(env paths.Env) string
+		from, to string
+		kind     library.Kind
+		pulled   func(it library.Item) bool
+	}{
+		"mcp server": {
+			path: func(env paths.Env) string { return filepath.Join(env.Home, ".claude.json") },
+			from: `"--verbose"`, to: `"--quiet"`,
+			kind:   library.KindMCP,
+			pulled: func(it library.Item) bool { return it.MCP != nil && slices.Equal(it.MCP.Args, []string{"--quiet"}) },
+		},
+		"hook": {
+			path: settings,
+			from: `"timeout": 30`, to: `"timeout": 45`,
+			kind: library.KindHook,
+			pulled: func(it library.Item) bool {
+				return strings.Contains(fmt.Sprint(it.Native[adapter.ClaudeCode]), "45")
+			},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := fixtureHome(t)
+			write(t, filepath.Join(env.Home, ".claude.json"), `{"mcpServers": {"tracker": {"type": "stdio", "command": "example-tracker", "args": ["--verbose"]}}}`+"\n")
+			write(t, settings(env), `{"hooks": {"PreToolUse": [{"matcher": "Edit", "hooks": [{"type": "command", "command": "/opt/example/guard.sh", "timeout": 30}]}]}}`+"\n")
+			firstRun(t, env, answer{keepInSync, "claude-code,codex"})
+			path := c.path(env)
+			if !strings.Contains(read(t, path), c.from) {
+				t.Fatalf("setup: %s lacks %s:\n%s", path, c.from, read(t, path))
+			}
+			edited := strings.Replace(read(t, path), c.from, c.to, 1)
+			write(t, path, edited)
+			s := &script{answers: []answer{{handEdited, "Keep the hand edit (pull it into the library)"}, {syncNow, "yes"}}}
+
+			out, code := run(t, env, s, doctor.Options{})
+
+			if code != 0 || !s.wasAsked(handEdited) {
+				t.Fatalf("exit %d, questions %v:\n%s", code, s.asked, out)
+			}
+			if !strings.Contains(read(t, path), c.to) {
+				t.Errorf("the kept edit was overwritten:\n%s", read(t, path))
+			}
+			found := false
+			for _, it := range libraryItems(t, env) {
+				found = found || it.Kind == c.kind && c.pulled(it)
+			}
+			if !found {
+				t.Errorf("the hand edit is not in the library:\n%s", out)
+			}
+			if edits := findings(checkReport(t, env), drift.KindHandEdit); len(edits) > 0 {
+				t.Errorf("still edited by hand after keeping it: %v", edits)
+			}
+		})
+	}
+}
+
 func TestRuntimeGrantPromotion(t *testing.T) {
 	env := fixtureHome(t)
 	root := testenv.Home(t, "testdata/project").Home
