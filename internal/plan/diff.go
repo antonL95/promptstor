@@ -18,12 +18,13 @@ import (
 )
 
 const (
-	reasonNoRoot     = "no root known for this file"
-	ReasonUnmanaged  = "not created by promptstor"
-	ReasonConflict   = "shared file conflict: "
-	ReasonSymlinked  = "symlinked -> "
-	ReasonHardLinked = "hard link: PromptStor would break the link"
-	reasonNotRegular = "not a regular file"
+	reasonNoRoot       = "no root known for this file"
+	ReasonUnmanaged    = "not created by promptstor"
+	ReasonEditedByHand = "edited by hand"
+	ReasonConflict     = "shared file conflict: "
+	ReasonSymlinked    = "symlinked -> "
+	ReasonHardLinked   = "hard link: PromptStor would break the link"
+	reasonNotRegular   = "not a regular file"
 )
 
 type unitKey struct {
@@ -205,7 +206,7 @@ func planFile(draft *fileDraft, m *manifest.Manifest, opt Options) FileChange {
 		return blocked(c, err.Error())
 	}
 	c.Before, c.Exists = before, exists || c.ReplaceLink
-	e := editor{change: &c, manifest: m, adopt: slices.Contains(opt.Adopt, c.Path), doc: slices.Clone(before), exists: exists}
+	e := editor{change: &c, manifest: m, adopt: slices.Contains(opt.Adopt, c.Path), doc: slices.Clone(before), exists: exists, overwrite: opt.Overwrite}
 	if reason := e.run(); reason != "" {
 		return blocked(c, reason)
 	}
@@ -232,7 +233,6 @@ func blocked(c FileChange, reason string) FileChange {
 	c.After = nil
 	c.Record = nil
 	c.Adopted = nil
-	c.HandEdits = nil
 	return c
 }
 

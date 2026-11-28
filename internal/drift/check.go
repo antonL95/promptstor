@@ -88,7 +88,7 @@ func now(e engine.Engine) time.Time {
 }
 
 func (c checker) change(fc plan.FileChange) ([]Finding, error) {
-	if fc.Blocked != "" {
+	if fc.Blocked != "" && !strings.HasPrefix(fc.Blocked, plan.ReasonEditedByHand) {
 		f := blockedFinding(fc)
 		if fc.Informational() && fc.Carries(c.protective) {
 			f.Kind = KindUnenforcedDeny
@@ -179,7 +179,7 @@ func diskHash(fc plan.FileChange, kind manifest.UnitKind, key string) (string, b
 }
 
 func (c checker) unitFinding(kind FindingKind, tool, path, key string, items []library.ID, secret bool, detail string) Finding {
-	f := Finding{Kind: kind, Tool: tool, Path: path, Detail: detail}
+	f := Finding{Kind: kind, Tool: tool, Path: path, Detail: detail, Key: key}
 	if key != "" {
 		f.Detail = key + ": " + detail
 	}

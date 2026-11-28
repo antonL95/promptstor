@@ -42,7 +42,6 @@ type FileChange struct {
 	Link          string
 	LinkTarget    string
 	EditedByHand  bool
-	HandEdits     []Unit
 }
 
 type Options struct {
@@ -50,7 +49,10 @@ type Options struct {
 	SharedState            []string
 	External               []string
 	Keep                   []manifest.Entry
+	Overwrite              []UnitRef
 }
+
+type UnitRef struct{ Path, Key string }
 
 type SnapshotEntry struct {
 	Tool, Path, Root string

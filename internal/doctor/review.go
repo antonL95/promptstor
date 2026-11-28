@@ -21,9 +21,9 @@ const (
 	questionRemoveCopy   = "Remove PromptStor's copy of %s in %s? It overrides a different version that %s loads first, and a snapshot is taken before it is removed."
 	questionStopManaging = "Stop managing %s in %s? The text stays and keeps overriding %s."
 	otherDefinition      = "the other definition"
-	handLeave            = "leave it"
-	handPull             = "pull into the library"
-	handOverwrite        = "overwrite with the library"
+	handLeave            = "Leave it blocked"
+	handPull             = "Keep the hand edit (pull it into the library)"
+	handOverwrite        = "Overwrite with the library"
 )
 
 var handEditOptions = []string{handLeave, handPull, handOverwrite}
@@ -35,6 +35,7 @@ type staged struct {
 	ackChanged  bool
 	unresolved  int
 	release     []library.ID
+	overwrite   []plan.UnitRef
 	kept        policy.KeptCopies
 	keptChanged bool
 }
@@ -45,7 +46,7 @@ type stagedItem struct {
 }
 
 func (s staged) empty() bool {
-	return len(s.items) == 0 && len(s.grants) == 0 && !s.ackChanged && len(s.release) == 0
+	return len(s.items) == 0 && len(s.grants) == 0 && !s.ackChanged && len(s.release) == 0 && len(s.overwrite) == 0
 }
 
 func (d *doctor) review() (int, error) {
@@ -94,6 +95,7 @@ func (d *doctor) review() (int, error) {
 	e := d.e
 	e.Acks = s.acks
 	e.Release = s.release
+	e.Overwrite = s.overwrite
 	p, err := e.Plan(d.opt.Project, plan.Options{})
 	if err != nil {
 		return 0, err
@@ -147,6 +149,8 @@ func (d *doctor) resolve(f drift.Finding, s *staged) error {
 				return nil
 			}
 			s.items = append(s.items, items...)
+		case handOverwrite:
+			s.overwrite = append(s.overwrite, plan.UnitRef{Path: f.Path, Key: f.Key})
 		}
 	case drift.KindRuntimeGrant:
 		ok, err := d.p.Confirm(fmt.Sprintf(questionGrant, f.Name, f.Tool, f.Path), false)

@@ -1,7 +1,7 @@
 pending (1)
   claude-code  /fixture/home/.claude/CLAUDE.md  library changed (Plain language)
 
-hand-edit (1)
+edited-by-hand (1)
   gemini-cli  /fixture/home/.gemini/GEMINI.md  agent memory write (Plain language)
 
 unsupported (1)

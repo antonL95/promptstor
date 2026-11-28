@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -214,7 +215,7 @@ func TestDryRunWritesNothing(t *testing.T) {
 	write(t, claudeMD(env), strings.Replace(read(t, claudeMD(env)), "before every commit", "twice", 1))
 	write(t, filepath.Join(env.LibraryDir(), "permissions", "secrets.yaml"), "promptstor:\n  id: ps_0000000000000000000000DR01\ndeny_paths:\n  - ~/.ssh/**\n")
 	before = testenv.TreeHash(t, env.Home)
-	s := &script{answers: []answer{{handEdited, "pull into the library"}, {promoteGrant, "yes"}, {acknowledge, "yes"}, {syncNow, "yes"}}}
+	s := &script{answers: []answer{{handEdited, "Keep the hand edit (pull it into the library)"}, {promoteGrant, "yes"}, {acknowledge, "yes"}, {syncNow, "yes"}}}
 	out, _ = run(t, env, s, doctor.Options{DryRun: true})
 	if after := testenv.TreeHash(t, env.Home); after != before {
 		t.Fatalf("later run --dry-run changed the home\n%s", out)
@@ -601,7 +602,7 @@ func TestHandEditPullUpdatesLibrary(t *testing.T) {
 	env := fixtureHome(t)
 	firstRun(t, env)
 	write(t, claudeMD(env), strings.Replace(read(t, claudeMD(env)), "Run the full test suite before every commit.", "Run the full test suite twice.", 1))
-	s := &script{answers: []answer{{handEdited, "pull into the library"}, {syncNow, "yes"}}}
+	s := &script{answers: []answer{{handEdited, "Keep the hand edit (pull it into the library)"}, {syncNow, "yes"}}}
 	run(t, env, s, doctor.Options{})
 	testing, _ := libraryItem(t, env, library.KindRule, "Testing")
 	if !strings.Contains(testing.Body, "twice") {
@@ -633,13 +634,18 @@ func TestHandEditNeverDecidedSilently(t *testing.T) {
 		t.Error("hand edit pulled without a decision")
 	}
 
-	s = &script{answers: []answer{{handEdited, "overwrite with the library"}, {syncNow, "yes"}}}
+	yes := doctor.LinePrompter(strings.NewReader(""), io.Discard, false, true)
+	if _, code := run(t, env, yes, doctor.Options{Yes: true}); code != 1 || read(t, claudeMD(env)) != edited {
+		t.Errorf("--yes exit %d, want the block kept:\n%s", code, read(t, claudeMD(env)))
+	}
+
+	s = &script{answers: []answer{{handEdited, "Overwrite with the library"}, {syncNow, "yes"}}}
 	overwritten, _ := run(t, env, s, doctor.Options{})
 	if strings.Contains(read(t, claudeMD(env)), "twice") {
-		t.Error("overwrite kept the hand edit")
+		t.Errorf("overwrite kept the hand edit:\n%s", overwritten)
 	}
-	if !strings.Contains(overwritten, "overwriting a hand edit: "+claudeMD(env)+" (md-section)\n") {
-		t.Errorf("no warning about the overwritten hand edit:\n%s", overwritten)
+	if strings.Contains(overwritten, "overwriting a hand edit") {
+		t.Errorf("the old warning is still printed:\n%s", overwritten)
 	}
 }
 

@@ -20,7 +20,7 @@ const (
 	KindOnlyIn           FindingKind = "only-in"
 	KindMissing          FindingKind = "missing"
 	KindPending          FindingKind = "pending"
-	KindHandEdit         FindingKind = "hand-edit"
+	KindHandEdit         FindingKind = "edited-by-hand"
 	KindUnsupported      FindingKind = "unsupported"
 	KindAckRequired      FindingKind = "ack-required"
 	KindRuntimeGrant     FindingKind = "runtime-grant"
@@ -65,6 +65,7 @@ type Finding struct {
 	Copy          string      `json:"copy,omitempty"`
 	Overrides     string      `json:"overrides,omitempty"`
 	OverridesHash string      `json:"overrides_hash,omitempty"`
+	Key           string      `json:"-"`
 }
 
 type Report struct {

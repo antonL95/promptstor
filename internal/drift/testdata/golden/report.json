@@ -2,10 +2,10 @@
   "generated": "2026-11-27T09:30:00Z",
   "library_hash": "0f3c9a",
   "clean": false,
-  "fingerprint": "534ca52256c8d8d52365614b11c7a1aece98752dc880eaf0a7b62e3d091b44fa",
+  "fingerprint": "98cf28af042ff458e006464c0feccbf67a1b4b49004cd386ea5847fdc915371b",
   "counts": {
     "ack-required": 1,
-    "hand-edit": 1,
+    "edited-by-hand": 1,
     "info": 1,
     "pending": 1,
     "runtime-grant": 1,
@@ -20,7 +20,7 @@
       "detail": "library changed (Plain language)"
     },
     {
-      "kind": "hand-edit",
+      "kind": "edited-by-hand",
       "tool": "gemini-cli",
       "item": "ps_0000000000000000000000DRF1",
       "path": "/fixture/home/.gemini/GEMINI.md",

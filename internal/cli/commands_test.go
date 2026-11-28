@@ -179,7 +179,17 @@ func TestSyncSymlinkedToolFilesAreSkippedWithoutFailing(t *testing.T) {
 	}
 }
 
-func TestSyncWarnsWhenItOverwritesAHandEdit(t *testing.T) {
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func handEditedAgents(t *testing.T) (paths.Env, string, string) {
+	t.Helper()
 	env := cliHome(t)
 	if _, err := run(t, deps(env), "sync"); err != nil {
 		t.Fatal(err)
@@ -189,18 +199,39 @@ func TestSyncWarnsWhenItOverwritesAHandEdit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, agents, strings.Replace(string(data), "plain", "edited by hand", 1))
+	edited := strings.Replace(string(data), "plain", "edited by hand", 1)
+	writeFile(t, agents, edited)
+	writeFile(t, filepath.Join(env.LibraryDir(), "rules", "plain-language.md"), strings.Replace(readFile(t, filepath.Join(env.LibraryDir(), "rules", "plain-language.md")), "plain", "simple", 1))
+	return env, agents, edited
+}
+
+func TestSyncBlocksAFileWithAHandEditInsideAnOwnedUnit(t *testing.T) {
+	env, agents, edited := handEditedAgents(t)
 
 	out, err := run(t, deps(env), "sync")
 
-	if err != nil {
-		t.Errorf("sync failed: %v\n%s", err, out)
+	if err == nil {
+		t.Errorf("sync exited zero over a hand edit:\n%s", out)
 	}
-	if !strings.Contains(out, "overwriting a hand edit: "+agents+" (md-section)\n") {
-		t.Errorf("no warning about the hand edit:\n%s", out)
+	if !strings.Contains(out, "blocked:\n  "+agents+": edited by hand") {
+		t.Errorf("hand edit not listed as blocked:\n%s", out)
 	}
-	if again, _ := run(t, deps(env), "sync"); strings.Contains(again, "overwriting a hand edit") {
-		t.Errorf("warned again after the file was back in sync:\n%s", again)
+	if strings.Contains(out, "overwriting a hand edit") {
+		t.Errorf("the old warning is still printed:\n%s", out)
+	}
+	if got := readFile(t, agents); got != edited {
+		t.Errorf("the hand edited file was written:\n%s", got)
+	}
+}
+
+func TestDoctorCheckReportsAHandEditAsEditedByHand(t *testing.T) {
+	env, _, _ := handEditedAgents(t)
+
+	out, err := run(t, deps(env), "doctor", "--check")
+
+	var code ExitCode
+	if !errors.As(err, &code) || code != 1 || !strings.Contains(out, "edited-by-hand") {
+		t.Errorf("exit %v, want 1 with edited-by-hand:\n%s", err, out)
 	}
 }
 

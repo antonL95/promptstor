@@ -22,7 +22,18 @@ type editor struct {
 	editedByHand bool
 	record       []Unit
 	adopted      []Unit
-	handEdits    []Unit
+	overwrite    []UnitRef
+}
+
+func (e *editor) overwrites(u Unit) bool {
+	return slices.Contains(e.overwrite, UnitRef{Path: u.Path, Key: u.Key})
+}
+
+func editedUnitName(u Unit) string {
+	if u.Key == "" || u.Secret {
+		return string(u.Kind)
+	}
+	return u.Key
 }
 
 func (e *editor) run() string {
@@ -82,9 +93,9 @@ func (e *editor) apply(u Unit) string {
 			return ""
 		}
 	}
-	if found && owned {
+	if found && owned && !e.overwrites(u) {
 		if have, err := manifest.Hash(u.Kind, current); err == nil && have != entry.Hash && have != want {
-			e.handEdits = append(e.handEdits, u)
+			return ReasonEditedByHand + " (" + editedUnitName(u) + ")"
 		}
 	}
 	if u.Kind == manifest.UnitFile && present && !owned && !hasNotice(e.doc) && !e.adopt {
@@ -103,7 +114,6 @@ func (e *editor) finish() {
 	c := e.change
 	c.After = e.doc
 	c.Adopted = e.adopted
-	c.HandEdits = e.handEdits
 	switch {
 	case e.deleted && len(c.Units) == 0:
 		c.After = nil
