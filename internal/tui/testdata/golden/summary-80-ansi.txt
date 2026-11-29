@@ -1,0 +1,22 @@
+[1;38;2;117;113;249mHere is what PromptStor will do[m
+[38;2;117;113;249m╭[m[38;2;117;113;249m───────────[m[38;2;117;113;249m─────────────────────────────────────────────────────[m[38;2;117;113;249m╮[m
+[38;2;117;113;249m│[m [48;2;2;191;135m [m[1;38;2;26;26;31;48;2;2;191;135mSHARED[m[48;2;2;191;135m  [m  [1;38;2;2;191;135m19[m rules · [1;38;2;2;191;135m16[m skills · [1;38;2;2;191;135m1[m deny                       [38;2;117;113;249m│[m
+[38;2;117;113;249m│[m [48;2;117;113;249m  [m[1;38;2;255;253;245;48;2;117;113;249mKEPT[m[48;2;117;113;249m   [m  1 permission · 8 MCP servers · 3 hooks              [38;2;117;113;249m│[m
+[38;2;117;113;249m│[m [48;2;245;196;81m [m[1;38;2;26;26;31;48;2;245;196;81mDIFFERS[m[48;2;245;196;81m [m  [1;38;2;245;196;81m2[m items · Claude Code's version replaces the others [38;2;117;113;249m│[m
+[38;2;117;113;249m│[m [48;5;243m [m[1;38;2;255;253;245;48;5;243mSKIPPED[m[48;5;243m [m  [38;5;243m97 items in files managed elsewhere (symlinks)[m      [38;2;117;113;249m│[m
+[38;2;117;113;249m╰[m[38;2;117;113;249m───────────[m[38;2;117;113;249m─────────────────────────────────────────────────────[m[38;2;117;113;249m╯[m
+[38;2;245;196;81m![m Antigravity: enforces 1 deny only partly.
+[38;2;245;196;81m![m Codex: cannot enforce 1 deny, cannot use 3 commands, keeps its own copy of 4
+  items.
+[38;2;245;196;81m![m Gemini CLI: enforces 1 deny only partly.
+[38;2;245;196;81m![m and 2 more, see promptstor status
+[38;2;245;196;81m![m 2 files replaced, 3 rules moved into the managed section.
+[38;5;243m  Also: edit guards on, PromptStor MCP server added to every agent.[m
+[38;5;243m  Everything is backed up first. Undo with one command.[m
+
+[38;2;255;253;245;48;2;117;113;249m▌ Apply                       [m
+  Change what is shared
+  Review the 2 differences
+  Cancel
+
+[48;2;46;45;54m [m[48;2;46;45;54m↑↓[m[48;2;46;45;54m [m [38;5;243mmove[m  [48;2;46;45;54m [m[48;2;46;45;54menter[m[48;2;46;45;54m [m [38;5;243mchoose[m  [48;2;46;45;54m [m[48;2;46;45;54mesc[m[48;2;46;45;54m [m [38;5;243mcancel[m

@@ -144,6 +144,10 @@ func byPreference(tools []string) []string {
 }
 
 func (d *doctor) confirmSummary(s *firstRunState) error {
+	if p, found := d.presenter(); found && d.opt.DryRun && !d.opt.Yes {
+		_, err := p.Summary(summaryView(s.choices), nil, 0)
+		return err
+	}
 	if d.opt.DryRun || d.opt.Yes {
 		d.w.printf("\n%s", renderSummary(s.choices))
 		return nil

@@ -51,9 +51,13 @@ func (p *presenting) Progress(title string, cancellable bool, run func() error) 
 	return err
 }
 
-func (p *presenting) Summary(doctor.SummaryView, []string, int) (int, error) {
-	p.t.Error("Summary was called")
-	return 0, errors.New("not drawn yet")
+func (p *presenting) Summary(_ doctor.SummaryView, actions []string, def int) (int, error) {
+	p.calls = append(p.calls, "summary")
+	at := slices.Index(actions, "Apply")
+	if at < 0 {
+		p.t.Errorf("actions %q lack Apply, default %d", actions, def)
+	}
+	return max(at, 0), nil
 }
 
 func (p *presenting) Review([]doctor.DiffView) ([]int, error) {
@@ -86,6 +90,7 @@ func TestFirstRunUsesPresenterSpinners(t *testing.T) {
 		"start Looking for coding agents", "end Looking for coding agents",
 		"intro",
 		"start Reading 3 agents' setup", "end Reading 3 agents' setup",
+		"summary",
 		"start Backing up and writing 3 agents", "end Backing up and writing 3 agents",
 	}
 	if !slices.Equal(p.calls, wantCalls) {

@@ -1,0 +1,21 @@
+Here is what PromptStor will do
+╭────────────────────────────────────────────────────────────────╮
+│  SHARED    19 rules · 16 skills · 1 deny                       │
+│   KEPT     1 permission · 8 MCP servers · 3 hooks              │
+│  DIFFERS   2 items · Claude Code's version replaces the others │
+│  SKIPPED   97 items in files managed elsewhere (symlinks)      │
+╰────────────────────────────────────────────────────────────────╯
+! Antigravity: enforces 1 deny only partly.
+! Codex: cannot enforce 1 deny, cannot use 3 commands, keeps its own copy of 4 items.
+! Gemini CLI: enforces 1 deny only partly.
+! and 2 more, see promptstor status
+! 2 files replaced, 3 rules moved into the managed section.
+  Also: edit guards on, PromptStor MCP server added to every agent.
+  Everything is backed up first. Undo with one command.
+
+▌ Apply                       
+  Change what is shared
+  Review the 2 differences
+  Cancel
+
+↑↓ move  enter choose  esc cancel

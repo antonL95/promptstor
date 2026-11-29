@@ -303,15 +303,20 @@ const signalRounds = 25
 
 func signalAPrompt(t *testing.T, sig syscall.Signal) error {
 	t.Helper()
+	return signalDuring(t, sig, func(p *Prompter) error {
+		_, err := p.Confirm("Write?", true)
+		return err
+	})
+}
+
+func signalDuring(t *testing.T, sig syscall.Signal, ask func(*Prompter) error) error {
+	t.Helper()
 	in := &signalled{reading: make(chan struct{}), done: make(chan struct{})}
 	t.Cleanup(func() { close(in.done) })
 	p := New(in, io.Discard, &fakeTerm{}, env(nil))
 	answered := make(chan error, 1)
 
-	go func() {
-		_, err := p.Confirm("Write?", true)
-		answered <- err
-	}()
+	go func() { answered <- ask(p) }()
 	<-in.reading
 	self, err := os.FindProcess(os.Getpid())
 	if err != nil {

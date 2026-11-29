@@ -21,7 +21,9 @@ const (
 	keptNamesMax     = 3
 	summaryNotesMax  = 6
 	summaryNoteWidth = fallbackCols - 3
-	summaryAlso      = "  Also: edit guards on, PromptStor MCP server added to every agent.\n  Everything is backed up first. Undo with one command.\n"
+	alsoSetUp        = "Also: edit guards on, PromptStor MCP server added to every agent."
+	alsoBackedUp     = "Everything is backed up first. Undo with one command."
+	MoreNotesFormat  = "and %d more, see promptstor status"
 )
 
 var groupLabels = map[Group]string{
@@ -140,34 +142,24 @@ func countSummary(c *firstRunChoices) summaryCounts {
 }
 
 func renderSummary(c *firstRunChoices) string {
-	counts := countSummary(c)
-	shared, kept, different := counts.shared, counts.kept, counts.different
+	v := summaryView(c)
 	var out strings.Builder
 	out.WriteString(summaryTitle + "\n\n")
-	row := func(g Group, value string) {
-		fmt.Fprintf(&out, "  %-*s%s\n", summaryColumn, groupLabels[g], value)
+	if v.Only != "" {
+		fmt.Fprintf(&out, "  %s\n", v.Only)
 	}
-	if len(c.tools) == 1 {
-		fmt.Fprintf(&out, "  Only %s was found, so nothing is shared yet.\n", agentName(c.tools[0]))
-	} else {
-		row(GroupShared, orNothing(shared.String()))
+	for _, row := range v.Rows {
+		fmt.Fprintf(&out, "  %-*s%s\n", summaryColumn, groupLabels[row.Group], row.Value)
 	}
-	if kept.total() > 0 {
-		row(GroupKept, kept.String())
-	}
-	if n := different.total(); n > 0 {
-		row(GroupDifferent, fmt.Sprintf("%s, %s replaces the others", counted(n, "item"), winnerPhrase(c)))
-	}
-	if c.leftAlone > 0 {
-		row(GroupLeftAlone, counted(c.leftAlone, "item")+" in files managed elsewhere (symlinks)")
-	}
-	if notes, _ := summaryNotes(c); len(notes) > 0 {
+	for _, block := range [][]string{v.Notes, v.Also} {
+		if len(block) == 0 {
+			continue
+		}
 		out.WriteString("\n")
-		for _, note := range notes {
-			fmt.Fprintf(&out, "  %s\n", note)
+		for _, line := range block {
+			fmt.Fprintf(&out, "  %s\n", line)
 		}
 	}
-	out.WriteString("\n" + summaryAlso)
 	return out.String()
 }
 
@@ -222,7 +214,7 @@ func summaryNotes(c *firstRunChoices) ([]string, map[string]bool) {
 	}
 	shown := slices.Concat(agents[:n]...)
 	if n < len(agents) {
-		shown = append(shown, fmt.Sprintf("and %d more, see promptstor status", len(agents)-n))
+		shown = append(shown, fmt.Sprintf(MoreNotesFormat, len(agents)-n))
 	}
 	return slices.Concat(shown, others), named
 }
@@ -381,7 +373,7 @@ func (d *doctor) summaryLoop(s *firstRunState) (bool, error) {
 			}
 		}
 		opts := summaryOptions(s.choices)
-		at, err := d.p.Select(renderSummary(s.choices), opts, 0)
+		at, err := d.askSummary(s.choices, opts)
 		if err != nil {
 			return false, err
 		}
@@ -399,6 +391,13 @@ func (d *doctor) summaryLoop(s *firstRunState) (bool, error) {
 			return false, err
 		}
 	}
+}
+
+func (d *doctor) askSummary(c *firstRunChoices, opts []string) (int, error) {
+	if p, found := d.presenter(); found {
+		return p.Summary(summaryView(c), opts, 0)
+	}
+	return d.p.Select(renderSummary(c), opts, 0)
 }
 
 func (d *doctor) resettle(s *firstRunState) error {

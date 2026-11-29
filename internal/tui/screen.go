@@ -33,6 +33,8 @@ type screen struct {
 	reselect   func()
 	details    func() []string
 	detailRows int
+	header     func() string
+	hideHelp   bool
 
 	asksBackground  bool
 	learnBackground func(dark bool)
@@ -122,13 +124,19 @@ func (s *screen) View() tea.View {
 		return tea.NewView("")
 	}
 	st := s.styles()
-	parts := []string{s.decorate(st, s.form.View())}
+	var parts []string
+	if s.header != nil {
+		parts = append(parts, s.header())
+	}
+	parts = append(parts, s.decorate(st, s.form.View()))
 	if s.details != nil {
 		if lines := s.details(); len(lines) > 0 {
 			parts = append(parts, strings.Join(lines, "\n"))
 		}
 	}
-	parts = append(parts, helpLine(st, s.padded(), s.currentChips()))
+	if !s.hideHelp {
+		parts = append(parts, helpLine(st, s.padded(), s.currentChips()))
+	}
 	return tea.NewView(strings.Join(parts, "\n\n"))
 }
 

@@ -11,8 +11,6 @@ const (
 	titleWriting = "Backing up and writing %s"
 )
 
-type SummaryView struct{}
-
 type DiffView struct{}
 
 type ResultView struct{}
