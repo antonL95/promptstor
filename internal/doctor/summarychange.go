@@ -55,7 +55,10 @@ func (d *doctor) change(s *firstRunState) error {
 }
 
 func (d *doctor) changeAgents(s *firstRunState) error {
-	agents := union(installedTools(s.found), s.selected)
+	agents := slices.DeleteFunc(union(installedTools(s.found), s.selected), func(tool string) bool { return tool == s.primary })
+	if len(agents) == 0 {
+		return nil
+	}
 	labels := make([]string, len(agents))
 	var ticked []int
 	for at, tool := range agents {
@@ -64,7 +67,8 @@ func (d *doctor) changeAgents(s *firstRunState) error {
 			ticked = append(ticked, at)
 		}
 	}
-	picked, err := d.p.MultiSelect("Agents"+tickHint, labels, ticked)
+	title := fmt.Sprintf("Agents%s\n  %s (primary), always synced", tickHint, agentName(s.primary))
+	picked, err := d.p.MultiSelect(title, labels, ticked)
 	if err != nil {
 		return err
 	}
@@ -139,7 +143,14 @@ func whereItGoes(ch *choice, c *firstRunChoices) string {
 	if len(ch.versions) == 1 && ch.winner != c.primary {
 		where += " (from " + agentName(ch.winner) + ")"
 	}
-	return where
+	switch own := keepingOwn(ch); len(own) {
+	case 0:
+		return where
+	case 1:
+		return where + "; " + agentList(own) + " keeps its own"
+	default:
+		return where + "; " + agentList(own) + " keep their own"
+	}
 }
 
 func agentList(tools []string) string {

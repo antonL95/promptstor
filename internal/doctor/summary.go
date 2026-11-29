@@ -129,12 +129,12 @@ func countSummary(c *firstRunChoices) summaryCounts {
 		case ch.group == GroupKept:
 			n.kept.add(itemLabel(ch))
 		case len(ch.reach) == 0:
-		case ch.group == GroupDifferent:
-			n.shared.add(itemLabel(ch))
-			n.different.add(itemLabel(ch))
 		default:
 			n.shared.add(itemLabel(ch))
 		}
+	}
+	for _, ch := range differences(c) {
+		n.different.add(itemLabel(ch))
 	}
 	return n
 }
@@ -155,7 +155,7 @@ func renderSummary(c *firstRunChoices) string {
 	if kept.total() > 0 {
 		row(GroupKept, kept.String())
 	}
-	if n := different.total(); n > 0 && len(c.tools) > 1 {
+	if n := different.total(); n > 0 {
 		row(GroupDifferent, fmt.Sprintf("%s, %s replaces the others", counted(n, "item"), winnerPhrase(c)))
 	}
 	if c.leftAlone > 0 {
@@ -180,10 +180,8 @@ func orNothing(s string) string {
 
 func winnerPhrase(c *firstRunChoices) string {
 	winners := map[string]bool{}
-	for _, ch := range c.items {
-		if ch.group == GroupDifferent {
-			winners[ch.winner] = true
-		}
+	for _, ch := range differences(c) {
+		winners[ch.winner] = true
 	}
 	if len(winners) == 1 {
 		return agentName(slices.Collect(maps.Keys(winners))[0]) + "'s version"
@@ -261,10 +259,8 @@ func agentNotes(c *firstRunChoices) []agentNote {
 				facts(tool).partly.add(itemLabel(ch))
 			}
 		}
-		for tool, reason := range ch.kept {
-			if reason != keptLinked {
-				facts(tool).kept = append(facts(tool).kept, ch.cand.it.Name)
-			}
+		for _, tool := range keepingOwn(ch) {
+			facts(tool).kept = append(facts(tool).kept, ch.cand.it.Name)
 		}
 	}
 	var notes []agentNote
@@ -285,6 +281,16 @@ func agentNotes(c *firstRunChoices) []agentNote {
 		notes = append(notes, agentNote{tool: tool, text: agentName(tool) + ": " + strings.Join(parts, ", ") + "."})
 	}
 	return notes
+}
+
+func keepingOwn(ch *choice) []string {
+	var tools []string
+	for _, tool := range slices.Sorted(maps.Keys(ch.kept)) {
+		if ch.kept[tool] != keptLinked {
+			tools = append(tools, tool)
+		}
+	}
+	return tools
 }
 
 func kindFacts(k *kindCount, denyFormat, otherFormat string) []string {
@@ -344,7 +350,7 @@ func changedFiles(c *firstRunChoices) string {
 func differences(c *firstRunChoices) []*choice {
 	var out []*choice
 	for _, ch := range c.items {
-		if ch.group == GroupDifferent && len(c.tools) > 1 {
+		if ch.group == GroupDifferent && len(ch.reach) > 0 && len(c.tools) > 1 {
 			out = append(out, ch)
 		}
 	}
