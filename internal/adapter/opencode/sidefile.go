@@ -24,8 +24,10 @@ func (ex *exporter) sideFile(rules []library.Item, ids []library.ID, content []b
 	}
 	local := ex.l.at(jsoncName)
 	entry := adapter.HomePath(ex.t.Env, path)
-	listed, writable := ex.instructionListed(path, local)
-	if _, blocked := adapter.Unwritable(ex.t, ex.l.root, local); !listed && (blocked || !writable) {
+	elsewhere, here, writable := ex.instructionListed(path, local)
+	_, blocked := adapter.Unwritable(ex.t, ex.l.root, local)
+	listed := elsewhere || (blocked && here)
+	if !listed && (blocked || !writable) {
 		ex.reportAll(rules, adapter.AddLine(entry, instructionsKey+" in "+adapter.HomePath(ex.t.Env, local)))
 		return
 	}
@@ -49,20 +51,23 @@ func (ex *exporter) sideFile(rules []library.Item, ids []library.ID, content []b
 	}
 }
 
-func (ex *exporter) instructionListed(path, local string) (listed, writable bool) {
+func (ex *exporter) instructionListed(path, local string) (elsewhere, here, writable bool) {
 	writable = !exists(local)
 	for _, d := range ex.documents {
 		value, present := d.fields[instructionsKey]
 		entries, isList := value.([]any)
-		if d.path == local {
-			writable = !present || isList
-		}
-		listed = listed || slices.ContainsFunc(entries, func(entry any) bool {
+		listed := slices.ContainsFunc(entries, func(entry any) bool {
 			source, ok := entry.(string)
 			return ok && filepath.Clean(ex.t.Env.Expand(source)) == path
 		})
+		if d.path == local {
+			writable = !present || isList
+			here = here || listed
+			continue
+		}
+		elsewhere = elsewhere || listed
 	}
-	return listed, writable
+	return elsewhere, here, writable
 }
 
 func (ex *exporter) reportAll(rules []library.Item, reason string) {

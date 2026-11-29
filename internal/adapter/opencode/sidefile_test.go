@@ -166,6 +166,34 @@ func TestSideFileListedInAnotherConfigNeedsNoEntry(t *testing.T) {
 	}
 }
 
+func TestSideFileEntryWrittenToLocalConfigStaysDesired(t *testing.T) {
+	tg := target(t, "basic", adapter.ScopeUser, adapter.OpenCode)
+	first, _ := export(t, tg, rule("ps_reviews", "Reviews"))
+	applyUnits(t, tg, first)
+	second, unsupported := export(t, tg, rule("ps_reviews", "Reviews"))
+	if got, want := unitKeys(tg, second), unitKeys(tg, first); len(unsupported) != 0 || !slices.Equal(got, want) {
+		t.Errorf("second export units %q, want %q, unsupported %+v", got, want, unsupported)
+	}
+}
+
+func TestSideFileListedByUserInSymlinkedLocalConfigNeedsNoEntry(t *testing.T) {
+	tg := target(t, "basic", adapter.ScopeUser, adapter.OpenCode)
+	local := configDir(tg, "opencode.jsonc")
+	moved := filepath.Join(tg.Env.Home, "dotfiles", "opencode.jsonc")
+	write(t, moved, "{\n  \"instructions\": [\""+sideEntry+"\"]\n}\n")
+	if err := os.Remove(local); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../../dotfiles/opencode.jsonc", local); err != nil {
+		t.Fatal(err)
+	}
+	units, unsupported := export(t, tg, rule("ps_reviews", "Reviews"))
+	want := []string{"file <home>/.config/opencode/promptstor.md "}
+	if got := unitKeys(tg, units); len(unsupported) != 0 || !slices.Equal(got, want) {
+		t.Errorf("units %q unsupported %+v", got, unsupported)
+	}
+}
+
 func TestSideFileOutsideHomeUsesAbsolutePath(t *testing.T) {
 	tg := target(t, "basic", adapter.ScopeUser, adapter.OpenCode)
 	outside := t.TempDir()

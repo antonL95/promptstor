@@ -27,7 +27,7 @@ const (
 	stateLinkedDir     = "is in a symlinked folder"
 	stateManagedOut    = "is managed externally"
 	reasonAcknowledged = "acknowledged: "
-	resultTryRule      = "Try it: ask %s \"what are my rules for %s?\""
+	resultTryRule      = "Try it: ask %s about your \"%s\" rules"
 	resultTrySkill     = "Try it: ask %s to use the %s skill"
 	resultTryCmd       = "Try it: run /%s in %s"
 	resultOnlyAgent    = "Done. Only %s was found, so nothing is shared yet. %s now in the library."

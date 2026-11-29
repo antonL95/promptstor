@@ -349,7 +349,7 @@ func TestResultTryItPointsAtAnotherAgent(t *testing.T) {
 		result := renderResult(c, synced, "20261129T100000Z-0001")
 
 		for _, want := range []string{
-			"Try it: ask Codex \"what are my rules for Reviews?\"\n",
+			"Try it: ask Codex about your \"Reviews\" rules\n",
 			"Undo everything: promptstor restore 20261129T100000Z-0001\n",
 			"Details: promptstor status\n",
 		} {

@@ -5,7 +5,7 @@ Gemini CLI gets 1 skill, not the rules and denies: add
 Claude Code gets the shared rules from ~/.claude/rules/promptstor.md, because
   ~/.claude/CLAUDE.md is a symlink.
 
-Try it: ask Codex "what are my rules for Reviews?"
+Try it: ask Codex about your "Reviews" rules
 Undo everything: promptstor restore 20261129T100000Z-0001
 Details: promptstor status
 

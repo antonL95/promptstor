@@ -77,7 +77,7 @@ PromptStor takes a snapshot, writes the library and syncs every agent. The resul
 Done. Claude Code, Codex and opencode now share 18 rules, 21 skills, 3 commands
 and 2 denies.
 
-Try it: ask Claude Code "what are my rules for local development?"
+Try it: ask Claude Code about your "local development" rules
 Undo everything: promptstor restore <snapshot>
 Details: promptstor status
 ```
