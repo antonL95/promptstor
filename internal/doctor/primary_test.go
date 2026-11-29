@@ -1,6 +1,7 @@
 package doctor_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -50,7 +51,7 @@ func TestPrimaryDefaultCountsOwnItems(t *testing.T) {
 	t.Run("shared file does not count", func(t *testing.T) {
 		var rules strings.Builder
 		for _, name := range []string{"One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"} {
-			rules.WriteString("## " + name + "\n\nRule " + name + ".\n\n")
+			fmt.Fprintf(&rules, "## %s\n\nRule %s.\n\n", name, name)
 		}
 		p := probePrimary(t, func(home string) {
 			write(t, filepath.Join(home, "notes", "gemini.md"), rules.String())

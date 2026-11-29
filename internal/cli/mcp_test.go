@@ -100,6 +100,9 @@ func TestMCPAnswersQueuedRequestsWhenStdinClosesAtOnce(t *testing.T) {
 		for responses.Scan() {
 			lines = append(lines, responses.Text())
 		}
+		if err := responses.Err(); err != nil {
+			t.Errorf("read responses: %v", err)
+		}
 		collected <- lines
 	}()
 
