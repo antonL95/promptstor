@@ -40,9 +40,9 @@ type screen struct {
 	learnBackground func(dark bool)
 }
 
-func newScreen(group *huh.Group, theme huh.Theme, keys *huh.KeyMap, columns int) *screen {
+func newScreen(theme huh.Theme, keys *huh.KeyMap, columns int, groups ...*huh.Group) *screen {
 	keys.Quit.SetKeys("ctrl+c", "esc")
-	form := huh.NewForm(group).WithTheme(theme).WithKeyMap(keys).WithShowHelp(false).WithWidth(columns)
+	form := huh.NewForm(groups...).WithTheme(theme).WithKeyMap(keys).WithShowHelp(false).WithWidth(columns)
 	form.SubmitCmd = tea.Quit
 	form.CancelCmd = tea.Interrupt
 	return &screen{form: form, keys: keys, columns: columns}

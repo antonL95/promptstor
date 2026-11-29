@@ -8,9 +8,16 @@ import (
 
 type inlinePresenter struct {
 	Prompter
-	Presenter
 	during func()
 }
+
+func (p inlinePresenter) Intro([]string) {}
+
+func (p inlinePresenter) Summary(SummaryView, []string, int) (int, error) { return 0, errAsked }
+
+func (p inlinePresenter) Review([]DiffView) ([]int, error) { return nil, errAsked }
+
+func (p inlinePresenter) Result(ResultView) {}
 
 func (p inlinePresenter) Progress(_ string, _ bool, run func() error) error {
 	err := run()

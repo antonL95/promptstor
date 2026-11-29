@@ -2,12 +2,12 @@ package tui
 
 import (
 	"errors"
+	"io"
 	"os"
 
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/colorprofile"
 
 	"github.com/antonL95/promptstor/internal/doctor"
 )
@@ -99,20 +99,11 @@ func (p *Prompter) Progress(title string, cancellable bool, run func() error) er
 		cancellable: cancellable,
 		done:        work.done,
 	}
-	cols, rows := p.size()
-	options := []tea.ProgramOption{
-		tea.WithOutput(withoutTerminalRequests(p.out)),
-		tea.WithEnvironment(p.environ),
-		tea.WithColorProfile(max(p.profile, colorprofile.ASCII)),
-		tea.WithWindowSize(cols, rows),
-		tea.WithoutSignalHandler(),
-	}
+	var keys io.Reader
 	if cancellable {
-		options = append(options, tea.WithInput(p.in))
-	} else {
-		options = append(options, tea.WithInput(nil))
+		keys = p.in
 	}
-	program := tea.NewProgram(s, options...)
+	program := tea.NewProgram(s, p.programOptions(keys, withoutTerminalRequests(p.out))...)
 	caught := func() os.Signal { return nil }
 	if cancellable {
 		caught = quitOnSignal(program.Quit)

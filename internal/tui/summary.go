@@ -52,7 +52,7 @@ func (p *Prompter) Summary(v doctor.SummaryView, actions []string, def int) (int
 func (p *Prompter) summaryScreen(v doctor.SummaryView, actions []string, at *int) (s *screen, above string) {
 	parsed := parseOptions(actions, uncut)
 	field := huh.NewSelect[int]().Options(indexed(parsed)...).Value(at)
-	s = p.screen(huh.NewGroup(field), listTheme(p.styles), huh.NewDefaultKeyMap())
+	s = p.screen(listTheme(p.styles), huh.NewDefaultKeyMap(), huh.NewGroup(field))
 	s.options = parsed
 	s.reselect = func() { field.Value(at) }
 	s.chips = []chip{{"↑↓", "move"}, {"enter", "choose"}, {"esc", "cancel"}}

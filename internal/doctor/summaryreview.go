@@ -33,7 +33,7 @@ func (d *doctor) reviewDifferences(s *firstRunState) error {
 		}
 		rows[i] = row
 	}
-	picked, err := d.p.Pick(questionReview, rows)
+	picked, err := d.askVersions(diffs, holders, rows, s.choices.primary)
 	if err != nil {
 		return err
 	}
@@ -46,6 +46,18 @@ func (d *doctor) reviewDifferences(s *firstRunState) error {
 		}
 	}
 	return d.resettle(s)
+}
+
+func (d *doctor) askVersions(diffs []*choice, holders [][]string, rows []PickRow, primary string) ([]int, error) {
+	p, found := d.presenter()
+	if !found {
+		return d.p.Pick(questionReview, rows)
+	}
+	views := make([]DiffView, len(diffs))
+	for at, ch := range diffs {
+		views[at] = diffView(ch, holders[at], rows[at], primary)
+	}
+	return p.Review(views)
 }
 
 func (d *doctor) versionDiff(ch *choice, winner string, holders []string) (string, error) {

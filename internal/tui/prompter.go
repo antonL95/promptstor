@@ -106,7 +106,7 @@ func (p *Prompter) selectScreen(q string, opts []string, at *int) *screen {
 	title, description := splitQuestion(q)
 	parsed := parseOptions(opts, uncut)
 	field := huh.NewSelect[int]().Title(title).Description(description).Options(indexed(parsed)...).Value(at)
-	s := p.screen(huh.NewGroup(field), listTheme(p.styles), huh.NewDefaultKeyMap())
+	s := p.screen(listTheme(p.styles), huh.NewDefaultKeyMap(), huh.NewGroup(field))
 	s.options = parsed
 	s.reselect = func() { field.Value(at) }
 	s.chips = []chip{{"↑↓", "move"}, {"enter", "choose"}, {"esc", "cancel"}}
@@ -138,7 +138,7 @@ func (p *Prompter) multiSelectScreen(q string, opts []string, picked *[]int) *sc
 		Options(indexed(parsed)...).
 		Value(picked).
 		Height(p.headerRows(title, description) + len(parsed))
-	s := p.screen(huh.NewGroup(field), listTheme(p.styles), huh.NewDefaultKeyMap())
+	s := p.screen(listTheme(p.styles), huh.NewDefaultKeyMap(), huh.NewGroup(field))
 	s.options = parsed
 	s.selectsAll = true
 	s.chips = []chip{{"space", "tick"}, {"a", "all"}, {"/", "filter"}, {"enter", "done"}, {"esc", "cancel"}}
@@ -172,7 +172,7 @@ func (p *Prompter) confirmScreen(q string, answer *bool) *screen {
 	field := huh.NewConfirm().Title(title).Description(description).
 		Affirmative("Yes").Negative("No").
 		WithButtonAlignment(lipgloss.Left).Value(answer)
-	s := p.screen(huh.NewGroup(field), confirmTheme(p.styles), huh.NewDefaultKeyMap())
+	s := p.screen(confirmTheme(p.styles), huh.NewDefaultKeyMap(), huh.NewGroup(field))
 	s.staged = answer
 	s.chips = []chip{{"←→", "choose"}, {"y/n + enter", "answer"}, {"esc", "cancel"}}
 	return s
@@ -217,7 +217,7 @@ func (p *Prompter) pickScreen(q string, rows []doctor.PickRow, chosen []int) *sc
 	keys := huh.NewDefaultKeyMap()
 	keys.Select.Prev = key.NewBinding(key.WithKeys("shift+tab", "up"), key.WithHelp("↑", "back"))
 	keys.Select.Next = key.NewBinding(key.WithKeys("enter", "tab", "down"), key.WithHelp("enter", "next"))
-	s := p.screen(group, pickTheme(p.styles), keys)
+	s := p.screen(pickTheme(p.styles), keys, group)
 	s.chips = []chip{{"↑↓", "row"}, {"←→", "choose"}, {"enter", "next"}, {"esc", "cancel"}}
 	focused := func() int {
 		field := s.form.GetFocusedField()
@@ -270,8 +270,8 @@ func indexed(options []option) []huh.Option[int] {
 	return built
 }
 
-func (p *Prompter) screen(group *huh.Group, theme huh.Theme, keys *huh.KeyMap) *screen {
-	s := newScreen(group, theme, keys, p.width())
+func (p *Prompter) screen(theme huh.Theme, keys *huh.KeyMap, groups ...*huh.Group) *screen {
+	s := newScreen(theme, keys, p.width(), groups...)
 	s.styles = p.styles
 	s.padded = p.coloured
 	s.asksBackground = p.coloured() && !p.backgroundKnown
@@ -279,16 +279,20 @@ func (p *Prompter) screen(group *huh.Group, theme huh.Theme, keys *huh.KeyMap) *
 	return s
 }
 
-func (p *Prompter) run(q string, s *screen) error {
+func (p *Prompter) programOptions(in io.Reader, out io.Writer) []tea.ProgramOption {
 	cols, rows := p.size()
-	program := tea.NewProgram(s,
-		tea.WithInput(p.in),
-		tea.WithOutput(p.out),
+	return []tea.ProgramOption{
+		tea.WithInput(in),
+		tea.WithOutput(out),
 		tea.WithEnvironment(p.environ),
 		tea.WithColorProfile(max(p.profile, colorprofile.ASCII)),
 		tea.WithWindowSize(cols, rows),
 		tea.WithoutSignalHandler(),
-	)
+	}
+}
+
+func (p *Prompter) run(q string, s *screen) error {
+	program := tea.NewProgram(s, p.programOptions(p.in, p.out)...)
 	caught := quitOnSignal(program.Quit)
 	_, err := program.Run()
 	sig := caught()

@@ -77,14 +77,19 @@ func settledChoices(home func(t *testing.T) paths.Env, primary string) func(t *t
 
 type viewing struct {
 	*summaryPrompter
-	Presenter
 	views    []SummaryView
 	actions  [][]string
 	defaults []int
 	answer   string
 }
 
+func (p *viewing) Intro([]string) {}
+
 func (p *viewing) Progress(_ string, _ bool, run func() error) error { return run() }
+
+func (p *viewing) Review([]DiffView) ([]int, error) { return nil, errAsked }
+
+func (p *viewing) Result(ResultView) {}
 
 func (p *viewing) Summary(v SummaryView, actions []string, def int) (int, error) {
 	p.views = append(p.views, v)

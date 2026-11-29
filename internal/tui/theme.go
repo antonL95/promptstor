@@ -130,6 +130,17 @@ func confirmTheme(current func() styles) huh.Theme {
 	})
 }
 
+func reviewTheme(current func() styles) huh.Theme {
+	list := listTheme(current)
+	return huh.ThemeFunc(func(dark bool) *huh.Styles {
+		t := list.Theme(dark)
+		t.Focused.SelectedOption = current().bar.Padding(0, 1)
+		t.Focused.PrevIndicator = t.Focused.PrevIndicator.UnsetMarginRight()
+		t.Focused.NextIndicator = t.Focused.NextIndicator.UnsetMarginLeft()
+		return t
+	})
+}
+
 func pickTheme(current func() styles) huh.Theme {
 	list := listTheme(current)
 	return huh.ThemeFunc(func(dark bool) *huh.Styles {
