@@ -10,6 +10,8 @@ import (
 	"strings"
 )
 
+const DetailSep = "\t"
+
 var (
 	ErrNoAnswer   = errors.New("no answer")
 	errNoTerminal = errors.New("doctor needs a terminal or --yes")

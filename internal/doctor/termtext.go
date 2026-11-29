@@ -8,6 +8,8 @@ import (
 
 const ellipsis = "…"
 
+func Printable(s string) string { return printable(s) }
+
 func printable(s string) string {
 	return strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) {

@@ -8,7 +8,7 @@ import (
 	"github.com/antonL95/promptstor/internal/library"
 )
 
-const tickHint = ": Space to tick, Enter when done"
+const TickHint = ": Space to tick, Enter when done"
 
 type changeList struct {
 	title string
@@ -67,7 +67,7 @@ func (d *doctor) changeAgents(s *firstRunState) error {
 			ticked = append(ticked, at)
 		}
 	}
-	title := fmt.Sprintf("Agents%s\n  %s (primary), always synced", tickHint, agentName(s.primary))
+	title := fmt.Sprintf("Agents%s\n  %s (primary), always synced", TickHint, agentName(s.primary))
 	picked, err := d.p.MultiSelect(title, labels, ticked)
 	if err != nil {
 		return err
@@ -98,7 +98,7 @@ func (d *doctor) changeList(s *firstRunState, title string, items []*choice) err
 			ticked = append(ticked, at)
 		}
 	}
-	picked, err := d.p.MultiSelect(title+tickHint, labels, ticked)
+	picked, err := d.p.MultiSelect(title+TickHint, labels, ticked)
 	if err != nil {
 		return err
 	}

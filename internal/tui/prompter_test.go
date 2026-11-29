@@ -1,0 +1,461 @@
+package tui
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/colorprofile"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/antonL95/promptstor/internal/doctor"
+)
+
+const (
+	enter = "\r"
+	down  = "\x1b[B"
+	right = "\x1b[C"
+	space = " "
+	ctrlC = "\x03"
+	esc   = "\x1b"
+
+	keyPause = 100 * time.Millisecond
+)
+
+var _ doctor.Prompter = (*Prompter)(nil)
+
+type fakeTerm struct {
+	discarded int
+	err       error
+}
+
+func (f *fakeTerm) MakeRaw() (func() error, error) { return func() error { return nil }, nil }
+
+func (f *fakeTerm) Size() (int, int, error) { return 80, 24, nil }
+
+func (f *fakeTerm) DiscardInput() error {
+	f.discarded++
+	return f.err
+}
+
+type typed struct {
+	keys []string
+	done chan struct{}
+}
+
+func (r *typed) Read(p []byte) (int, error) {
+	if len(r.keys) == 0 {
+		<-r.done
+		return 0, io.EOF
+	}
+	time.Sleep(keyPause)
+	n := copy(p, r.keys[0])
+	r.keys = r.keys[1:]
+	return n, nil
+}
+
+func env(values map[string]string) func(string) string {
+	return func(name string) string { return values[name] }
+}
+
+func prompter(t *testing.T, vars map[string]string, keys ...string) (*Prompter, *bytes.Buffer) {
+	t.Helper()
+	in := &typed{keys: keys, done: make(chan struct{})}
+	t.Cleanup(func() { close(in.done) })
+	out := &bytes.Buffer{}
+	return New(in, out, &fakeTerm{}, env(vars)), out
+}
+
+func TestSelectReturnsMovedChoice(t *testing.T) {
+	p, _ := prompter(t, nil, down, enter)
+	got, err := p.Select("Pick one", []string{"a", "b", "c"}, 0)
+	if err != nil || got != 1 {
+		t.Fatalf("Select = %d, %v; want 1", got, err)
+	}
+}
+
+func TestSelectStartsOnDefault(t *testing.T) {
+	p, _ := prompter(t, nil, enter)
+	got, err := p.Select("Pick one", []string{"a", "b", "c"}, 2)
+	if err != nil || got != 2 {
+		t.Fatalf("Select = %d, %v; want 2", got, err)
+	}
+}
+
+func TestSelectCtrlCCancels(t *testing.T) {
+	p, out := prompter(t, nil, ctrlC)
+	_, err := p.Select("Pick one", []string{"a", "b"}, 0)
+	if !errors.Is(err, doctor.ErrCancelled) {
+		t.Fatalf("err = %v; want ErrCancelled", err)
+	}
+	if !strings.HasSuffix(out.String(), "cancelled\n") {
+		t.Errorf("output ends with %q", tail(out.String()))
+	}
+}
+
+func TestSelectEscCancels(t *testing.T) {
+	p, _ := prompter(t, nil, esc)
+	_, err := p.Select("Pick one", []string{"a", "b"}, 0)
+	if !errors.Is(err, doctor.ErrCancelled) {
+		t.Fatalf("err = %v; want ErrCancelled", err)
+	}
+}
+
+func TestEscClearsFilterThenCancels(t *testing.T) {
+	opts := []string{"a", "b", "c"}
+	t.Run("first escape keeps the prompt on its default", func(t *testing.T) {
+		p, _ := prompter(t, nil, "/", "b", esc, enter)
+		got, err := p.Select("Pick one", opts, 2)
+		if err != nil || got != 2 {
+			t.Fatalf("Select = %d, %v; want 2", got, err)
+		}
+	})
+	t.Run("second escape cancels", func(t *testing.T) {
+		p, _ := prompter(t, nil, "/", "b", esc, esc)
+		_, err := p.Select("Pick one", opts, 2)
+		if !errors.Is(err, doctor.ErrCancelled) {
+			t.Fatalf("err = %v; want ErrCancelled", err)
+		}
+	})
+	t.Run("multi select", func(t *testing.T) {
+		p, _ := prompter(t, nil, "/", "b", esc, space, enter)
+		got, err := p.MultiSelect("Pick some", opts, nil)
+		if err != nil || !slices.Equal(got, []int{0}) {
+			t.Fatalf("MultiSelect = %v, %v; want [0]", got, err)
+		}
+	})
+	t.Run("multi select after the filter is set", func(t *testing.T) {
+		p, _ := prompter(t, nil, "/", "b", enter, esc, esc)
+		_, err := p.MultiSelect("Pick some", opts, nil)
+		if !errors.Is(err, doctor.ErrCancelled) {
+			t.Fatalf("err = %v; want ErrCancelled", err)
+		}
+	})
+}
+
+func TestMultiSelectTogglesAndAll(t *testing.T) {
+	p, _ := prompter(t, nil, space, "a", enter)
+	got, err := p.MultiSelect("Pick some", []string{"x", "y", "z"}, []int{0})
+	if err != nil || !slices.Equal(got, []int{0, 1, 2}) {
+		t.Fatalf("MultiSelect = %v, %v; want [0 1 2]", got, err)
+	}
+}
+
+func TestMultiSelectStartsAtTheTop(t *testing.T) {
+	p, out := prompter(t, nil, space, enter)
+	got, err := p.MultiSelect("Pick some", []string{"x", "y", "z"}, []int{2})
+	if err != nil || !slices.Equal(got, []int{0, 2}) {
+		t.Fatalf("MultiSelect = %v, %v; want [0 2]", got, err)
+	}
+	if !strings.HasSuffix(out.String(), "✓ Pick some  x, z\n") {
+		t.Errorf("output ends with %q", tail(out.String()))
+	}
+}
+
+func TestMultiSelectTypingTheAllKeyInAFilterTicksNothing(t *testing.T) {
+	p, out := prompter(t, nil, "/", "a", enter, enter)
+	got, err := p.MultiSelect("Pick some", []string{"alpha", "beta"}, nil)
+	if err != nil || len(got) != 0 {
+		t.Fatalf("MultiSelect = %v, %v; want none", got, err)
+	}
+	if !strings.HasSuffix(out.String(), "✓ Pick some  none\n") {
+		t.Errorf("output ends with %q", tail(out.String()))
+	}
+}
+
+func TestMultiSelectKeepsEqualLabelsApart(t *testing.T) {
+	p, _ := prompter(t, nil, down, space, enter)
+	got, err := p.MultiSelect("Pick some", []string{"same", "same"}, nil)
+	if err != nil || !slices.Equal(got, []int{1}) {
+		t.Fatalf("MultiSelect = %v, %v; want [1]", got, err)
+	}
+}
+
+func TestMultiSelectKeepsRowsApartThatAreCutToTheSameText(t *testing.T) {
+	long := strings.Repeat("x", 100)
+	p, _ := prompter(t, nil, down, space, enter)
+	got, err := p.MultiSelect("Pick some", []string{long + "1", long + "2"}, nil)
+	if err != nil || !slices.Equal(got, []int{1}) {
+		t.Fatalf("MultiSelect = %v, %v; want [1]", got, err)
+	}
+}
+
+func TestCutRowsDoNotRepeatTheirDetail(t *testing.T) {
+	p, _ := prompter(t, nil)
+	row := strings.Repeat("x", 100) + "\tdetail"
+	view := ansi.Strip(firstFrame(p.multiSelectScreen("Title", []string{"a", row}, &[]int{})))
+	if strings.Contains(view, "detail") {
+		t.Errorf("the cut off detail came back:\n%s", view)
+	}
+}
+
+func TestConfirmDefault(t *testing.T) {
+	for _, def := range []bool{true, false} {
+		p, out := prompter(t, nil, enter)
+		got, err := p.Confirm("Go on?", def)
+		if err != nil || got != def {
+			t.Fatalf("Confirm = %v, %v; want %v", got, err, def)
+		}
+		want := "✓ Go on?  no\n"
+		if def {
+			want = "✓ Go on?  yes\n"
+		}
+		if !strings.HasSuffix(out.String(), want) {
+			t.Errorf("output ends with %q; want %q", tail(out.String()), want)
+		}
+	}
+}
+
+func TestPickInlineChoice(t *testing.T) {
+	p, out := prompter(t, nil, right, enter, enter)
+	rows := []doctor.PickRow{
+		{Label: "first", Options: []string{"one", "two"}},
+		{Label: "second", Options: []string{"red", "blue"}, Chosen: 1},
+	}
+	got, err := p.Pick("Which versions?", rows)
+	if err != nil || !slices.Equal(got, []int{1, 1}) {
+		t.Fatalf("Pick = %v, %v; want [1 1]", got, err)
+	}
+	if !strings.HasSuffix(out.String(), "✓ Which versions?  first: two, second: blue\n") {
+		t.Errorf("output ends with %q", tail(out.String()))
+	}
+}
+
+func TestPickShowsTheDetailsOfTheFocusedChoice(t *testing.T) {
+	p, out := prompter(t, nil, right, enter)
+	rows := []doctor.PickRow{{
+		Label:   "first",
+		Options: []string{"one", "two"},
+		Details: []string{"detail of one", "detail of two"},
+	}}
+	if _, err := p.Pick("Which version?", rows); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(ansi.Strip(out.String()), "detail of one") {
+		t.Errorf("details of the first choice missing from %q", ansi.Strip(out.String()))
+	}
+}
+
+func TestSettledLineAfterSelect(t *testing.T) {
+	p, out := prompter(t, nil, down, enter)
+	if _, err := p.Select("Which one?\nIts version wins.", []string{"alpha", "beta\t2 items"}, 0); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(out.String(), "✓ Which one?  beta\n") {
+		t.Errorf("output ends with %q", tail(out.String()))
+	}
+}
+
+func TestDetailSeparatorShownDimmed(t *testing.T) {
+	p, out := prompter(t, nil, down, enter)
+	got, err := p.Select("Pick one", []string{"Codex\t48 items", "Claude Code\t52 items"}, 0)
+	if err != nil || got != 1 {
+		t.Fatalf("Select = %d, %v; want 1", got, err)
+	}
+	if !strings.Contains(ansi.Strip(out.String()), "Claude Code   52 items") {
+		t.Errorf("label and detail not on one row: %q", ansi.Strip(out.String()))
+	}
+
+	p.profile = colorprofile.TrueColor
+	view := firstFrame(p.selectScreen("Pick one", []string{"Codex\t48 items", "Claude Code\t52 items"}, new(int)))
+	dimmed := p.styles().gray.Render("52 items")
+	if !strings.Contains(view, dimmed) {
+		t.Errorf("view %q does not dim the detail as %q", view, dimmed)
+	}
+}
+
+func TestCursorRowIsOneBarAcrossTheList(t *testing.T) {
+	p, _ := prompter(t, nil)
+	at := 0
+	view := ansi.Strip(firstFrame(p.selectScreen("Pick one", []string{"a", "b"}, &at)))
+	var bar string
+	for line := range strings.SplitSeq(view, "\n") {
+		if strings.HasPrefix(line, "▌") {
+			bar = line
+		}
+	}
+	if len([]rune(bar)) != minBarColumns {
+		t.Errorf("cursor row %q is %d columns; want %d", bar, len([]rune(bar)), minBarColumns)
+	}
+}
+
+func TestShortListsShowEveryOptionUnderALongHeader(t *testing.T) {
+	p, _ := prompter(t, nil)
+	view := ansi.Strip(firstFrame(p.multiSelectScreen("Title\none\ntwo\nthree", []string{"alpha", "beta"}, &[]int{})))
+	for _, want := range []string{"alpha", "beta"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("view does not show %q:\n%s", want, view)
+		}
+	}
+}
+
+func TestLongListsLeaveOneRowFree(t *testing.T) {
+	many := make([]string, 60)
+	rows := make([]doctor.PickRow, 20)
+	for at := range many {
+		many[at] = fmt.Sprintf("item %02d", at)
+	}
+	for at := range rows {
+		rows[at] = doctor.PickRow{Label: many[at], Options: []string{"one", "two"}, Details: []string{"a\nb\nc"}}
+	}
+	p, _ := prompter(t, nil)
+	chosen := make([]int, len(rows))
+	screens := map[string]*screen{
+		"select":       p.selectScreen("Title\nmore", many, new(int)),
+		"multi select": p.multiSelectScreen("Title\nmore", many, &[]int{}),
+		"pick":         p.pickScreen("Title\nmore", rows, chosen),
+	}
+	for name, s := range screens {
+		view := ansi.Strip(firstFrame(s))
+		if got := strings.Count(view, "\n") + 1; got > 23 {
+			t.Errorf("%s is %d rows:\n%s", name, got, view)
+		}
+		if !strings.Contains(view, "item 00") || !strings.Contains(view, "esc cancel") {
+			t.Errorf("%s lost its first row or its help:\n%s", name, view)
+		}
+	}
+}
+
+func TestConfirmHasOneBlankLineAboveItsButtons(t *testing.T) {
+	p, _ := prompter(t, nil)
+	yes := true
+	view := ansi.Strip(firstFrame(p.confirmScreen("Write?\nBacked up first.", &yes)))
+	if !strings.Contains(view, "Backed up first.\n\n ▌ Yes") {
+		t.Errorf("view:\n%q", view)
+	}
+}
+
+func TestHelpFollowsTheFilter(t *testing.T) {
+	p, _ := prompter(t, nil)
+	s := p.multiSelectScreen("Title", []string{"alpha", "beta"}, &[]int{})
+	firstFrame(s)
+	steps := []struct {
+		press tea.KeyPressMsg
+		want  []string
+	}{
+		{tea.KeyPressMsg{Code: '/', Text: "/"}, []string{"enter set filter", "esc clear filter"}},
+		{tea.KeyPressMsg{Code: 'b', Text: "b"}, []string{"enter set filter", "esc clear filter"}},
+		{tea.KeyPressMsg{Code: tea.KeyEnter}, []string{"space tick", "enter done", "esc clear filter"}},
+		{tea.KeyPressMsg{Code: tea.KeyEscape}, []string{"space tick", "esc cancel"}},
+	}
+	for _, step := range steps {
+		s.Update(step.press)
+		view := ansi.Strip(s.View().Content)
+		for _, want := range step.want {
+			if !strings.Contains(view, want) {
+				t.Errorf("after %s the help lacks %q:\n%s", step.press, want, view)
+			}
+		}
+	}
+}
+
+func TestTitleAndDescriptionSplit(t *testing.T) {
+	p, out := prompter(t, nil, enter)
+	if _, err := p.MultiSelect("Title"+doctor.TickHint+"\nmore text", []string{"a"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	shown := ansi.Strip(out.String())
+	for _, want := range []string{"Title", "more text", "space tick", "a all", "enter done", "esc cancel"} {
+		if !strings.Contains(shown, want) {
+			t.Errorf("output does not show %q: %q", want, shown)
+		}
+	}
+	if strings.Contains(shown, doctor.TickHint) {
+		t.Errorf("tick hint still shown: %q", shown)
+	}
+	title, description := splitQuestion("Title" + doctor.TickHint + "\nmore text")
+	if title != "Title" || description != "more text" {
+		t.Errorf("splitQuestion = %q, %q", title, description)
+	}
+}
+
+func TestControlCharactersNeverReachTheTerminal(t *testing.T) {
+	p, out := prompter(t, nil, enter)
+	if _, err := p.Select("Title\x1b]0;owned\x07", []string{"name\x1b]52;c;aGk=\x07\tdetail\x1b]8;;x\x07"}, 0); err != nil {
+		t.Fatal(err)
+	}
+	for _, forbidden := range []string{"\x07", "\x1b]0;", "\x1b]52;", "\x1b]8;"} {
+		if strings.Contains(out.String(), forbidden) {
+			t.Errorf("output carries %q", forbidden)
+		}
+	}
+}
+
+func TestNoColorHasNoEscapes(t *testing.T) {
+	coloured := regexp.MustCompile(`\x1b\[(?:[0-9:]*;)*(?:3[0-9]|4[0-9]|9[0-7]|10[0-7])(?:[;:][0-9;:]*)?m`)
+	run := func(t *testing.T, vars map[string]string) string {
+		t.Helper()
+		p, out := prompter(t, vars, down, enter)
+		p.profile = limitProfile(colorprofile.TrueColor, env(vars))
+		if _, err := p.Select("Pick one\nmore", []string{"a\t1 item", "b\t2 items"}, 0); err != nil {
+			t.Fatal(err)
+		}
+		return out.String()
+	}
+	if shown := run(t, nil); !coloured.MatchString(shown) {
+		t.Fatalf("coloured run has no colour, the check proves nothing: %q", shown)
+	}
+	shown := run(t, map[string]string{"NO_COLOR": "1"})
+	if found := coloured.FindString(shown); found != "" {
+		t.Errorf("NO_COLOR output carries %q", found)
+	}
+	if settled := shown[strings.LastIndex(shown, "✓"):]; strings.Contains(settled, "\x1b") {
+		t.Errorf("settled line carries an escape: %q", settled)
+	}
+}
+
+func TestDumbTerminalHasNoColour(t *testing.T) {
+	got := limitProfile(colorprofile.TrueColor, env(map[string]string{"TERM": "dumb"}))
+	if got != colorprofile.NoTTY {
+		t.Errorf("profile = %v; want NoTTY", got)
+	}
+}
+
+func TestAsksWithoutOptionsAreRefused(t *testing.T) {
+	p, _ := prompter(t, nil)
+	if _, err := p.Select("Pick one", nil, 0); err == nil {
+		t.Error("Select without options gave no error")
+	}
+	if _, err := p.Pick("Which?", []doctor.PickRow{{Label: "empty"}}); err == nil {
+		t.Error("Pick with an empty row gave no error")
+	}
+	if got, err := p.Pick("Which?", nil); err != nil || got != nil {
+		t.Errorf("Pick without rows = %v, %v", got, err)
+	}
+	if got, err := p.MultiSelect("Which?", nil, nil); err != nil || got != nil {
+		t.Errorf("MultiSelect without options = %v, %v", got, err)
+	}
+}
+
+func TestDiscardInputDelegatesToTheTerminal(t *testing.T) {
+	broken := errors.New("broken")
+	term := &fakeTerm{err: broken}
+	p := New(strings.NewReader(""), io.Discard, term, env(nil))
+	if err := p.DiscardInput(); !errors.Is(err, broken) || term.discarded != 1 {
+		t.Errorf("DiscardInput = %v after %d calls", err, term.discarded)
+	}
+}
+
+func TestPillPadsEveryLabelToOneWidth(t *testing.T) {
+	colours := paletteFor(true)
+	for _, text := range []string{"KEPT", "DETAILS"} {
+		if got := ansi.Strip(pill(text, colours.green)); len(got) != pillColumns || !strings.Contains(got, text) {
+			t.Errorf("pill(%q) = %q", text, got)
+		}
+	}
+}
+
+func firstFrame(s *screen) string {
+	s.Init()
+	s.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	return s.View().Content
+}
+
+func tail(s string) string { return s[max(len(s)-120, 0):] }
