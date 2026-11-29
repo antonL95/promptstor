@@ -81,11 +81,15 @@ func runSync(w io.Writer, d Deps, f syncFlags) error {
 		return err
 	}
 	if slices.ContainsFunc(next.Changes, writes) {
-		result, _, err = again.Sync(root, opt)
+		again.Extend = result.SnapshotID
+		second, _, err := again.Sync(root, opt)
 		if err != nil {
 			return err
 		}
-		printResult(out, result)
+		if second.SnapshotID == result.SnapshotID {
+			second.SnapshotID = ""
+		}
+		printResult(out, second)
 	}
 	return cmp.Or(out.done(), outcome(blocked))
 }

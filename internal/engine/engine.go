@@ -40,6 +40,23 @@ type Engine struct {
 	Release      []library.ID
 	Overwrite    []plan.UnitRef
 	ReleaseUnits []plan.UnitRef
+	Extend       string
+}
+
+type extending struct {
+	store backup.Store
+	id    string
+}
+
+func (x extending) Snapshot(_ string, entries []plan.SnapshotEntry) (string, error) {
+	return x.id, x.store.Extend(x.id, entries)
+}
+
+func (e Engine) snapshotter() plan.Snapshotter {
+	if e.Extend != "" {
+		return extending{store: e.Backups(), id: e.Extend}
+	}
+	return e.Backups()
 }
 
 type Plan struct {
@@ -132,7 +149,7 @@ func (e Engine) Sync(projectRoot string, opt plan.Options) (plan.ApplyResult, Pl
 		return plan.ApplyResult{}, p, err
 	}
 	applier := plan.Applier{Now: e.now}
-	result, err := applier.Apply(held, p.Changes, e.Backups(), &m, e.Env.ManifestPath())
+	result, err := applier.Apply(held, p.Changes, e.snapshotter(), &m, e.Env.ManifestPath())
 	if err == nil {
 		e.pruneSnapshots(held)
 	}
