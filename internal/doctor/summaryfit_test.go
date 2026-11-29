@@ -72,6 +72,40 @@ func TestSummaryFitsOneTerminalPage(t *testing.T) {
 	}
 }
 
+func TestNoAckForAnAgentTheCappedSummaryHid(t *testing.T) {
+	env := fiveAgentHome(t)
+	c := crowdedChoices()
+	for _, ch := range c.items {
+		ch.cand.stored = true
+		ch.cand.it.ID = library.NewID()
+	}
+	summary := renderSummary(c)
+	d := summaryDoctor(env, &summaryPrompter{}, Options{})
+	s := &firstRunState{choices: c}
+
+	if err := d.acknowledgeImported(s); err != nil {
+		t.Fatal(err)
+	}
+
+	if s.importAcks == nil || len(s.importAcks.List) == 0 {
+		t.Fatal("no acknowledgement recorded for the agents the summary named")
+	}
+	hidden := 0
+	for _, tool := range c.tools {
+		if !strings.Contains(summary, "\n  "+agentName(tool)+":") {
+			hidden++
+		}
+	}
+	if hidden == 0 {
+		t.Fatalf("the probe hides no agent:\n%s", summary)
+	}
+	for _, a := range s.importAcks.List {
+		if !strings.Contains(summary, "\n  "+agentName(a.Tool)+":") {
+			t.Errorf("ack for %s, whose line the cap hid:\n%s", a.Tool, summary)
+		}
+	}
+}
+
 func TestSummaryNoteMergesAnAgentsFacts(t *testing.T) {
 	env := partlyDenyHome(t)
 	addFile(t, filepath.Join(env.Home, ".codex", "skills", "lint-check", "SKILL.md"), "---\nname: lint-check\ndescription: Run the linters.\n---\nRun every linter.\n")

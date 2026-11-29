@@ -148,7 +148,7 @@ func renderSummary(c *firstRunChoices) string {
 	if c.leftAlone > 0 {
 		row(GroupLeftAlone, counted(c.leftAlone, "item")+" in files managed elsewhere (symlinks)")
 	}
-	if notes := summaryNotes(c); len(notes) > 0 {
+	if notes, _ := summaryNotes(c); len(notes) > 0 {
 		out.WriteString("\n")
 		for _, note := range notes {
 			fmt.Fprintf(&out, "  %s\n", note)
@@ -178,7 +178,7 @@ func winnerPhrase(c *firstRunChoices) string {
 	return "the chosen version"
 }
 
-func summaryNotes(c *firstRunChoices) []string {
+func summaryNotes(c *firstRunChoices) ([]string, map[string]bool) {
 	var others []string
 	if n := len(c.notPulled); n > 0 {
 		names := c.notPulled[:min(n, keptNamesMax)]
@@ -190,28 +190,33 @@ func summaryNotes(c *firstRunChoices) []string {
 	if line := changedFiles(c); line != "" {
 		others = append(others, noteLines(line)...)
 	}
-	var agents [][]string
+	notes := agentNotes(c)
+	agents := make([][]string, len(notes))
 	total := 0
-	for _, note := range agentNotes(c) {
-		agents = append(agents, noteLines(note))
-		total += len(agents[len(agents)-1])
+	for at, note := range notes {
+		agents[at] = noteLines(note.text)
+		total += len(agents[at])
 	}
+	n := len(agents)
 	budget := summaryNotesMax - len(others)
-	if total <= budget {
-		return slices.Concat(slices.Concat(agents...), others)
-	}
-	var shown []string
-	n := 0
-	for _, lines := range agents {
-		if len(shown)+len(lines) > budget-1 {
-			break
+	if total > budget {
+		n = 0
+		for used := 0; n < len(agents) && used+len(agents[n]) <= budget-1; n++ {
+			used += len(agents[n])
 		}
-		shown = append(shown, lines...)
-		n++
 	}
-	shown = append(shown, fmt.Sprintf("and %d more, see promptstor status", len(agents)-n))
-	return slices.Concat(shown, others)
+	named := map[string]bool{}
+	for _, note := range notes[:n] {
+		named[note.tool] = true
+	}
+	shown := slices.Concat(agents[:n]...)
+	if n < len(agents) {
+		shown = append(shown, fmt.Sprintf("and %d more, see promptstor status", len(agents)-n))
+	}
+	return slices.Concat(shown, others), named
 }
+
+type agentNote struct{ tool, text string }
 
 func noteLines(note string) []string {
 	lines := wrap(note, summaryNoteWidth)
@@ -226,7 +231,7 @@ type agentFacts struct {
 	kept                []string
 }
 
-func agentNotes(c *firstRunChoices) []string {
+func agentNotes(c *firstRunChoices) []agentNote {
 	byTool := map[string]*agentFacts{}
 	facts := func(tool string) *agentFacts {
 		if byTool[tool] == nil {
@@ -249,7 +254,7 @@ func agentNotes(c *firstRunChoices) []string {
 			}
 		}
 	}
-	var notes []string
+	var notes []agentNote
 	for _, tool := range slices.Sorted(maps.Keys(byTool)) {
 		f := byTool[tool]
 		parts := slices.Concat(
@@ -264,7 +269,7 @@ func agentNotes(c *firstRunChoices) []string {
 			}
 			parts = append(parts, "keeps its own "+what)
 		}
-		notes = append(notes, agentName(tool)+": "+strings.Join(parts, ", ")+".")
+		notes = append(notes, agentNote{tool: tool, text: agentName(tool) + ": " + strings.Join(parts, ", ") + "."})
 	}
 	return notes
 }
