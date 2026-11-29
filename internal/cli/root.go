@@ -4,6 +4,7 @@ import (
 	"io"
 	"time"
 
+	"github.com/antonL95/promptstor/internal/doctor"
 	"github.com/antonL95/promptstor/internal/library"
 	"github.com/antonL95/promptstor/internal/paths"
 	"github.com/spf13/cobra"
@@ -20,6 +21,8 @@ type Deps struct {
 	Builtins []library.Item
 	Binary   string
 	TTY      bool
+	OutTTY   bool
+	Term     doctor.Terminal
 }
 
 func NewRoot(d Deps) *cobra.Command {

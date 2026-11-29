@@ -10,6 +10,25 @@ import (
 	"github.com/antonL95/promptstor/internal/notify"
 )
 
+const exitCancelled = 130
+
+func (d Deps) prompter(in io.Reader, out io.Writer, opt doctor.Options) doctor.Prompter {
+	switch {
+	case opt.JSON:
+		return doctor.LinePrompter(in, io.Discard, d.TTY, true)
+	case !opt.Yes && d.interactive():
+		return doctor.TermPrompter(in, out, d.Term)
+	}
+	return doctor.LinePrompter(in, out, d.TTY, opt.Yes)
+}
+
+func (d Deps) interactive() bool {
+	if !d.TTY || !d.OutTTY || d.Term == nil {
+		return false
+	}
+	return d.Env.Getenv == nil || d.Env.Getenv("TERM") != "dumb"
+}
+
 func newDoctorCommand(d Deps) *cobra.Command {
 	var opt doctor.Options
 	cmd := &cobra.Command{
@@ -26,11 +45,12 @@ func newDoctorCommand(d Deps) *cobra.Command {
 			}
 			opt.Notifier = notify.Desktop{Run: d.run}
 			opt.Reconfigure = d.engineFor
-			p := doctor.LinePrompter(cmd.InOrStdin(), cmd.OutOrStdout(), d.TTY, opt.Yes)
-			if opt.JSON {
-				p = doctor.LinePrompter(cmd.InOrStdin(), io.Discard, d.TTY, true)
-			}
+			p := d.prompter(cmd.InOrStdin(), cmd.OutOrStdout(), opt)
 			code, err := doctor.Run(e, p, cmd.OutOrStdout(), opt)
+			if errors.Is(err, doctor.ErrCancelled) {
+				cmd.SilenceErrors = true
+				return ExitCode(exitCancelled)
+			}
 			if err != nil && opt.Check {
 				return errors.Join(err, ExitCode(code))
 			}
