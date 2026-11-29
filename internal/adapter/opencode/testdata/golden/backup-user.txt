@@ -8,3 +8,4 @@
 <home>/.config/opencode/modes root=<home> keys=[] redact=[]
 <home>/.config/opencode/opencode.json root=<home> keys=[] redact=[]
 <home>/.config/opencode/opencode.jsonc root=<home> keys=[] redact=[]
+<home>/.config/opencode/promptstor.md root=<home> keys=[] redact=[]

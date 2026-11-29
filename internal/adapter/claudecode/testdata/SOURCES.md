@@ -22,6 +22,7 @@ Checked on 2026-11-27 against code.claude.com/docs (current pages, versions up t
 | Instructions | `~/.claude/CLAUDE.md` | `CLAUDE.md`, also read from `.claude/CLAUDE.md` | MEM |
 | AGENTS.md | not read | read only when no CLAUDE.md exists | MEM |
 | Rules | `~/.claude/rules/**/*.md` | `.claude/rules/**/*.md` | MEM, DIR |
+| Side file for shared rules | `~/.claude/rules/promptstor.md` without frontmatter, so it loads like `CLAUDE.md`, used only when `~/.claude/CLAUDE.md` is symlinked or external; a symlinked `~/.claude/rules` is reported | none | MEM, DIR |
 | Skills | `~/.claude/skills/<name>/SKILL.md` | `.claude/skills/<name>/SKILL.md` | SK |
 | Synced skills | `~/.claude/skills/synced/<bucket>/<skill>/` (the bucket level is observed, not documented) | none | SK |
 | Commands | `~/.claude/commands/**/*.md` | `.claude/commands/**/*.md` | SK, DIR |
@@ -35,6 +36,7 @@ Checked on 2026-11-27 against code.claude.com/docs (current pages, versions up t
 ## Formats
 
 - Imports (MEM): `@path` anywhere in the file, relative to the importing file, `~` and absolute paths allowed, at most four hops, ignored inside code spans and fenced code. A backslash escapes a space; quoted paths are not imported.
+- Side file (MEM, checked on 2026-11-29): rules without `paths` frontmatter are loaded at launch with the same priority as `.claude/CLAUDE.md`, and personal rules in `~/.claude/rules/` apply to every project. The side file is written without frontmatter, as a whole file PromptStor owns. A scoped rule whose file name would also be `promptstor.md` is reported while the side file is in use.
 - Rule frontmatter (MEM): `paths` is the only field Claude Code reads, as a YAML list or a comma separated string. Other fields such as `globs` and `description` are ignored, so the adapter reports them.
 - Commands (SK): skill frontmatter fields except `name` and `paths`.
 - Subagents (SUB): `name` and `description` are required; a file without them is skipped.

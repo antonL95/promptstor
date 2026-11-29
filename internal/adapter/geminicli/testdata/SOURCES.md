@@ -16,6 +16,7 @@ Checked on 2026-11-27 against Gemini CLI 0.71.0. Paths under `https://github.com
 | ENV | G/packages/cli/src/utils/envVarResolver.ts, G/packages/core/src/utils/paths.ts |
 | SET | G/docs/reference/configuration.md, G/schemas/settings.schema.json, G/packages/cli/src/config/settings.ts, G/packages/cli/src/utils/commentJson.ts |
 | EXT | G/docs/extensions/reference.md |
+| CTX | G/packages/core/src/utils/memoryDiscovery.ts (`getGlobalMemoryPaths`), G/packages/core/src/tools/memoryTool.ts (`setGeminiMdFilename`, `getCurrentGeminiMdFilename`), G/packages/cli/src/config/config.ts (`settings.context?.fileName`), checked on 2026-11-29 |
 
 ## Locations
 
@@ -23,6 +24,7 @@ Checked on 2026-11-27 against Gemini CLI 0.71.0. Paths under `https://github.com
 |---|---|---|---|
 | Memory file | `~/.gemini/<first context.fileName>`, default `GEMINI.md` | `GEMINI.md`, imported only | MEM |
 | Context file names | read from `/context/fileName` | PromptStor writes `["AGENTS.md","GEMINI.md"]` to `.gemini/settings.json` | MEM, SET |
+| Side file for shared rules | `~/.gemini/promptstor.md`, used only when the memory file is symlinked or external | none | MEM, CTX |
 | Commands | `~/.gemini/commands/**/*.toml` | `.gemini/commands/**/*.toml` | CMD |
 | Skills | `~/.agents/skills`, also `~/.gemini/skills` (imported only) | `.agents/skills`, also `.gemini/skills` (imported only) | SKILLS |
 | Subagents | `~/.gemini/agents/*.md` | `.gemini/agents/*.md` | SUB |
@@ -46,6 +48,8 @@ Checked on 2026-11-27 against Gemini CLI 0.71.0. Paths under `https://github.com
 - `mcp.allowed` (MCP): a non empty list blocks every server that is not in it, and also allows the tools of the listed servers. The adapter therefore only adds to a list that already has entries.
 - Environment (ENV): `$VAR`, `${VAR}` and `${VAR:-default}` expand in every string of `settings.json`. The adapter writes `${VAR}`. `GEMINI_CLI_HOME` replaces the home folder.
 - Settings (SET): `settings.json` is JSONC.
+
+- Side file route (CTX, checked on 2026-11-29 at v0.71.0): `getGlobalMemoryPaths` loads `~/.gemini/<name>` for every entry of the context file name list. `setGeminiMdFilename` puts the configured names first and then appends the names already set, which start as `GEMINI.md`, so the default memory file stays loaded whatever the list holds. The first name is the file the memory tool writes to. An empty list is truthy in the CLI and leaves the default in place. PromptStor therefore owns two elements of `/context/fileName`: the current memory file name, so it stays first (adopted when it is already listed), and `promptstor.md` after it. A string value, a list with a non string entry, or a symlinked or external `settings.json` is reported as `add "promptstor.md" to context.fileName in ~/.gemini/settings.json`, and nothing is written. A symlinked `~/.gemini` is reported too.
 
 ## Behaviour to note in the user docs
 

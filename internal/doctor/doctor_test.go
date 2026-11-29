@@ -378,8 +378,12 @@ func TestSymlinkedToolFileIsNotAdoptedButRulesArePulled(t *testing.T) {
 	before := testenv.TreeHash(t, filepath.Join(env.Home, "dotfiles"))
 	review := read(t, reviewNote(env))
 	out, _ := firstRun(t, env)
-	if !strings.Contains(out, claudeMD(env)+" is blocked") {
-		t.Errorf("blocked tool file not reported:\n%s", out)
+	side := filepath.Join(env.Home, ".claude", "rules", "promptstor.md")
+	if !strings.Contains(out, "wrote "+side) || strings.Contains(out, "wrote "+claudeMD(env)) {
+		t.Errorf("shared rules did not go to the side file:\n%s", out)
+	}
+	if shared := read(t, side); !strings.Contains(shared, "## Commits") || strings.Contains(shared, "Prefer short functions") {
+		t.Errorf("side file should hold only the rules the symlinked file lacks:\n%s", shared)
 	}
 	if testenv.TreeHash(t, filepath.Join(env.Home, "dotfiles")) != before || read(t, reviewNote(env)) != review {
 		t.Error("doctor edited a file behind the symlink")
@@ -484,14 +488,22 @@ func TestFirstRunTurnsOnGuardsAndMCPWithoutAsking(t *testing.T) {
 	}
 }
 
-func TestSymlinkedTargetListed(t *testing.T) {
+func TestSymlinkedRulesFileGetsSideFile(t *testing.T) {
 	env := fixtureHome(t)
+	behind := read(t, filepath.Join(env.Home, "notes", "gemini.md"))
 	out, _ := firstRun(t, env)
-	want := filepath.Join(env.Home, ".gemini", "GEMINI.md") + " is a symlink; PromptStor leaves it to whoever manages the link"
-	if !strings.Contains(out, want) {
-		t.Errorf("output lacks %q:\n%s", want, out)
+	side := filepath.Join(env.Home, ".gemini", "promptstor.md")
+	if !strings.Contains(out, "wrote "+side) {
+		t.Errorf("output lacks the side file:\n%s", out)
 	}
-	if !strings.HasPrefix(read(t, filepath.Join(env.Home, "notes", "gemini.md")), "## Testing\n\nRun the full test suite") {
+	shared := read(t, side)
+	if !strings.Contains(shared, "## Style") || strings.Contains(shared, "Run the full test suite") {
+		t.Errorf("side file should hold the shared rules the symlinked file lacks:\n%s", shared)
+	}
+	if settings := read(t, filepath.Join(env.Home, ".gemini", "settings.json")); !strings.Contains(settings, `"promptstor.md"`) || !strings.Contains(settings, `"GEMINI.md"`) {
+		t.Errorf("settings do not load the side file:\n%s", settings)
+	}
+	if read(t, filepath.Join(env.Home, "notes", "gemini.md")) != behind {
 		t.Error("doctor edited the file behind a symlink")
 	}
 }
@@ -646,7 +658,7 @@ func TestKeepingAHandEditWithASecretAsksFirst(t *testing.T) {
 			if !strings.Contains(out, claudeMD(env)) || !strings.Contains(out, filepath.Join(env.LibraryDir(), "rules")) {
 				t.Errorf("the warning does not name the files the text goes to:\n%s", out)
 			}
-			if !strings.Contains(out, "codex and gemini-cli lose this rule; their sections are removed on the next sync") {
+			if !strings.Contains(out, "codex loses this rule; its section is removed on the next sync") {
 				t.Errorf("the warning does not say which tools lose the rule:\n%s", out)
 			}
 			codex := read(t, codexMD(env))

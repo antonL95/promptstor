@@ -363,7 +363,6 @@ func TestExportUserScope(t *testing.T) {
 		}
 	}
 	want := map[string]string{
-		"<home>/.config/opencode/AGENTS.md":              "symlinked -> ../../dotfiles/AGENTS.md",
 		"<home>/.agents/skills/release-notes/SKILL.md":   "not created by promptstor",
 		"<home>/.config/opencode/commands/git/commit.md": "not created by promptstor",
 	}
@@ -411,7 +410,7 @@ func TestWritesOnlyJSONC(t *testing.T) {
 				t.Errorf("%s writes opencode.json", scope)
 			}
 		}
-		want := map[adapter.Scope]int{adapter.ScopeUser: 7, adapter.ScopeProject: 8}
+		want := map[adapter.Scope]int{adapter.ScopeUser: 8, adapter.ScopeProject: 8}
 		if configs != want[scope] {
 			t.Errorf("%s config units %d", scope, configs)
 		}
@@ -455,18 +454,6 @@ func TestJSONCCommentsKept(t *testing.T) {
 		if !bytes.Contains(changes[0].After, []byte(kept)) {
 			t.Errorf("missing %s in\n%s", kept, changes[0].After)
 		}
-	}
-}
-
-func TestSymlinkedAgentsMDBlocked(t *testing.T) {
-	tg := target(t, "basic", adapter.ScopeUser, adapter.OpenCode)
-	units, _ := export(t, tg, rule("ps_reviews", "Reviews"))
-	if len(units) != 1 || units[0].Path != configDir(tg, "AGENTS.md") || units[0].Kind != manifest.UnitSection {
-		t.Fatalf("units %s", describe(tg, units))
-	}
-	changes := diff(t, units)
-	if len(changes) != 1 || changes[0].Blocked != "symlinked -> ../../dotfiles/AGENTS.md" {
-		t.Errorf("changes %+v", changes)
 	}
 }
 

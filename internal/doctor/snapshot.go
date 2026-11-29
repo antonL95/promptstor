@@ -102,9 +102,10 @@ func union(a, b []string) []string {
 }
 
 func (d *doctor) targets(selected []string) []adapter.Target {
-	targets := []adapter.Target{{Env: d.e.Env, Scope: adapter.ScopeUser, Selected: selected}}
+	external, replaced := d.e.Config.External, d.e.Config.ReplaceSymlinks
+	targets := []adapter.Target{{Env: d.e.Env, Scope: adapter.ScopeUser, Selected: selected, External: external, ReplaceSymlinks: replaced}}
 	if d.opt.Project != "" {
-		targets = append(targets, adapter.Target{Env: d.e.Env, Scope: adapter.ScopeProject, ProjectRoot: d.opt.Project, Selected: selected})
+		targets = append(targets, adapter.Target{Env: d.e.Env, Scope: adapter.ScopeProject, ProjectRoot: d.opt.Project, Selected: selected, External: external, ReplaceSymlinks: replaced})
 	}
 	return targets
 }

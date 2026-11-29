@@ -25,6 +25,7 @@ const (
 	frontmatterFence    = "---\n"
 	reasonNoDescription = "Claude Code skips a subagent without a description"
 	reasonCredential    = "skill file %s matches the credential exclusion list"
+	reasonSideFileName  = "rules/promptstor.md holds the shared rules, so a scoped rule cannot use that name"
 )
 
 type field struct {
@@ -34,8 +35,12 @@ type field struct {
 
 func (ex *exporter) ruleFile(it library.Item) {
 	slug := library.Slug(it.Name)
-	if slug == "" {
+	switch {
+	case slug == "":
 		ex.report(it, reasonNoFileName)
+		return
+	case ex.sideRules && slug+markdownExtension == adapter.SideFileName:
+		ex.report(it, reasonSideFileName)
 		return
 	}
 	header := []field{{pathsKey, slices.Clone(it.Scope)}}

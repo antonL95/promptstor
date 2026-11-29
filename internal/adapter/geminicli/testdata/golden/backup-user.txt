@@ -3,4 +3,5 @@
 <home>/.gemini/agents root=<home> keys=[] redact=[]
 <home>/.gemini/commands root=<home> keys=[] redact=[]
 <home>/.gemini/policies root=<home> keys=[] redact=[]
+<home>/.gemini/promptstor.md root=<home> keys=[] redact=[]
 <home>/.gemini/settings.json root=<home> keys=[] redact=[]

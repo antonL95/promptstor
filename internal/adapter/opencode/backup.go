@@ -20,7 +20,7 @@ func (Adapter) BackupSet(t adapter.Target) []plan.SnapshotEntry {
 	case l.scope == adapter.ScopeProject:
 		set = []string{l.at(jsonName), l.at(jsoncName), l.content}
 	default:
-		set = []string{l.at(instructionsName), l.at(jsonName), l.at(jsoncName)}
+		set = []string{l.at(instructionsName), l.at(adapter.SideFileName), l.at(jsonName), l.at(jsoncName)}
 		for _, dir := range []string{legacyAgentsDir, agentsDir, legacyModesDir, modesDir, legacyCommandsDir, commandsDir} {
 			set = append(set, l.in(dir))
 		}

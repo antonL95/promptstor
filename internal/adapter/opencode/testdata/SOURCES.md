@@ -23,6 +23,7 @@ Checked on 2026-11-27 against opencode V2. Source facts were read from `anomalyc
 | Config read | `opencode.json`, then `opencode.jsonc` | root pair, then `.opencode/` pair | CONFIG |
 | Config written | `opencode.jsonc` | `<root>/opencode.jsonc` | CONFIG |
 | Rules | managed section in `AGENTS.md` | `AGENTS.md`, written by agents-md | RULES |
+| Side file for shared rules | `promptstor.md` in the config folder plus its path in `/instructions` of `opencode.jsonc`, used only when `AGENTS.md` is symlinked or external | none | RULES, CONFIG |
 | Skills | `~/.agents/skills/` written; also `skills/`, `skill/` imported | `.agents/skills/` written; also `.opencode/skills/`, `.opencode/skill/` imported | SKILLS |
 | Commands | `commands/`, also `command/` imported | `.opencode/commands/` | COMMANDS |
 | Subagents | `agents/`, also `agent/`, `modes/`, `mode/` imported | `.opencode/agents/` | AGENTS |
@@ -45,6 +46,8 @@ Checked on 2026-11-27 against opencode V2. Source facts were read from `anomalyc
 - MCP (MCP): local is `type`, `command` (array), `environment`; remote is `type`, `url`, `headers`. The settings `cwd`, `disabled`, `codemode`, `timeout`, `protocol`, `pool` and `oauth: false` of an existing server are kept. A server with any other field is reported and left alone.
 - Substitution (CONFIG): `{env:VAR}` and `{file:path}` are replaced anywhere in the config text. A server that would carry `{file:` is never written or imported.
 - Writes by opencode itself (CONFIG, MCP): `opencode mcp add` writes to the first config file that exists, following symlinks. A settings change from the app writes the `shell` key into the last existing global config file.
+
+- Instructions (RULES, CONFIG, checked on 2026-11-29 at v2.4.2 in S/core/src/config/plugin/instruction.ts, S/schema/src/config.ts and S/core/src/config/discovery.ts): `instructions` is a top level list of strings. The plugin collects the entries of every loaded config document (`entries.flatMap(...)`), so a list in `opencode.jsonc` is added to the one in `opencode.json` and never hides it. An entry that starts with `~/` is expanded against the home folder, and an absolute path is read directly whether or not project discovery is on. PromptStor writes the side file path as one `json-element` unit keyed `/instructions@=<path>` in `opencode.jsonc` only, as `~/...` inside the home folder and absolute outside it. When another loaded config already lists that path, no entry is written. A symlinked or external `opencode.jsonc`, or an `instructions` value there that is not a list, is reported as `add "<path>" to instructions in <opencode.jsonc>`, and nothing is written.
 
 ## Resolved during this task
 

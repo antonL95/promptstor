@@ -24,7 +24,7 @@ type desired struct {
 }
 
 func (e Engine) Targets(projectRoot string) ([]adapter.Target, error) {
-	targets := []adapter.Target{{Env: e.Env, Scope: adapter.ScopeUser, Selected: sortedSet(e.Config.Tools)}}
+	targets := []adapter.Target{{Env: e.Env, Scope: adapter.ScopeUser, Selected: sortedSet(e.Config.Tools), External: e.Config.External, ReplaceSymlinks: e.Config.ReplaceSymlinks}}
 	if projectRoot == "" {
 		return targets, nil
 	}
@@ -40,7 +40,7 @@ func (e Engine) Targets(projectRoot string) ([]adapter.Target, error) {
 	if agentsmd.NeededFor(selected) {
 		selected = sortedSet(append(selected, adapter.AgentsMD))
 	}
-	return append(targets, adapter.Target{Env: e.Env, Scope: adapter.ScopeProject, ProjectRoot: projectRoot, Selected: selected}), nil
+	return append(targets, adapter.Target{Env: e.Env, Scope: adapter.ScopeProject, ProjectRoot: projectRoot, Selected: selected, External: e.Config.External, ReplaceSymlinks: e.Config.ReplaceSymlinks}), nil
 }
 
 func (e Engine) desired(projectRoot string, lib scopedLibrary, m manifest.Manifest) (desired, error) {

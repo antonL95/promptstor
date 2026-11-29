@@ -148,6 +148,7 @@ User files in the first run backup:
 - `~/.gemini/agents`
 - `~/.gemini/commands`
 - `~/.gemini/policies`
+- `~/.gemini/promptstor.md`
 - `~/.gemini/settings.json`
 
 Project files in the first run backup:
@@ -176,6 +177,7 @@ User files in the first run backup:
 - `~/.config/opencode/modes`
 - `~/.config/opencode/opencode.json`
 - `~/.config/opencode/opencode.jsonc`
+- `~/.config/opencode/promptstor.md`
 
 Project files in the first run backup:
 

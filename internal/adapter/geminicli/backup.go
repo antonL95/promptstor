@@ -20,7 +20,7 @@ func (Adapter) BackupSet(t adapter.Target) []plan.SnapshotEntry {
 		if reason != "" {
 			memory = l.in(memoryName)
 		}
-		set = append(set, memory, l.in(policiesDir))
+		set = append(set, memory, l.in(policiesDir), l.in(adapter.SideFileName))
 	} else {
 		set = append(set, filepath.Join(l.root, memoryName))
 	}

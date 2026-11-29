@@ -270,6 +270,25 @@ func TestTargetsCarrySelectedTools(t *testing.T) {
 	}
 }
 
+func TestTargetsCarryExternalAndReplacedSymlinks(t *testing.T) {
+	env := home(t)
+	claude := &recording{id: adapter.ClaudeCode}
+	e := newEngine(env, adapter.ClaudeCode)
+	e.Adapters = []adapter.Adapter{claude}
+	e.Config.External = []string{at(env, ".claude/CLAUDE.md")}
+	e.Config.ReplaceSymlinks = []string{at(env, ".gemini/GEMINI.md")}
+
+	mustPlan(t, e, "")
+
+	if len(claude.targets) != 1 {
+		t.Fatalf("exported %d times", len(claude.targets))
+	}
+	got := claude.targets[0]
+	if !slices.Equal(got.External, e.Config.External) || !slices.Equal(got.ReplaceSymlinks, e.Config.ReplaceSymlinks) {
+		t.Errorf("target external %v replace %v", got.External, got.ReplaceSymlinks)
+	}
+}
+
 func TestProjectConfigChoosesProjectTools(t *testing.T) {
 	env := home(t)
 	project := t.TempDir()

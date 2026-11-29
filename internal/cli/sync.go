@@ -51,7 +51,7 @@ func runSync(w io.Writer, d Deps, f syncFlags) error {
 		if err != nil {
 			return err
 		}
-		opt.ReplaceSymlinks = append(opt.ReplaceSymlinks, abs)
+		e.Config.ReplaceSymlinks = append(e.Config.ReplaceSymlinks, abs)
 	}
 	out := &printer{w: w}
 	if f.dryRun {

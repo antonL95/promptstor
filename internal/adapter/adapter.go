@@ -26,10 +26,12 @@ const (
 )
 
 type Target struct {
-	Env         paths.Env
-	Scope       Scope
-	ProjectRoot string
-	Selected    []ToolID
+	Env             paths.Env
+	Scope           Scope
+	ProjectRoot     string
+	Selected        []ToolID
+	External        []string
+	ReplaceSymlinks []string
 }
 
 type Detection struct {

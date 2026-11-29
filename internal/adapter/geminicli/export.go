@@ -103,9 +103,11 @@ func (ex *exporter) userRules(items []library.Item) {
 	}
 	memory, reason := ex.l.memoryFile(ex.t.Env)
 	if reason != "" {
-		for _, it := range always {
-			ex.report(it, reason)
-		}
+		ex.reportAll(always, reason)
+		return
+	}
+	if adapter.RulesElsewhere(ex.t, ex.l.root, memory) {
+		ex.sideFile(always, content, memory)
 		return
 	}
 	ex.add(plan.Unit{Path: memory, Kind: manifest.UnitSection, Content: content, Items: idsOf(always)})

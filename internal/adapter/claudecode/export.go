@@ -8,6 +8,7 @@ import (
 	"github.com/antonL95/promptstor/internal/adapter"
 	"github.com/antonL95/promptstor/internal/adapter/agentsmd"
 	"github.com/antonL95/promptstor/internal/library"
+	"github.com/antonL95/promptstor/internal/managed"
 	"github.com/antonL95/promptstor/internal/manifest"
 	"github.com/antonL95/promptstor/internal/mdrules"
 	"github.com/antonL95/promptstor/internal/plan"
@@ -26,6 +27,7 @@ type exporter struct {
 	unsupported   []adapter.Unsupported
 	existingRules map[string][]string
 	local         map[string]json.RawMessage
+	sideRules     bool
 }
 
 func (Adapter) Export(t adapter.Target, items []library.Item) ([]plan.Unit, []adapter.Unsupported, error) {
@@ -91,9 +93,35 @@ func (ex *exporter) rules(items []library.Item) {
 			onlyRules = append(onlyRules, it)
 		}
 	}
-	if always := ex.ruleFiles(onlyRules); len(always) > 0 {
+	ex.sideRules = adapter.RulesElsewhere(ex.t, ex.l.root, ex.l.instructions)
+	always := ex.ruleFiles(onlyRules)
+	switch {
+	case len(always) == 0:
+	case ex.sideRules:
+		ex.sideFile(always)
+	default:
 		ex.section(always, string(mdrules.Render(always)))
 	}
+}
+
+func (ex *exporter) sideFile(rules []library.Item) {
+	path := ex.l.in(rulesDir, adapter.SideFileName)
+	if reason := adapter.SideFileBlocked(ex.t, ex.l.root, path); reason != "" {
+		for _, it := range rules {
+			ex.report(it, reason)
+		}
+		return
+	}
+	content := managed.WithNotice(mdrules.Render(rules))
+	ex.add(plan.Unit{Path: path, Kind: manifest.UnitFile, Content: content, Mode: fileMode, Items: idsOf(rules)})
+}
+
+func idsOf(items []library.Item) []library.ID {
+	ids := make([]library.ID, 0, len(items))
+	for _, it := range items {
+		ids = append(ids, it.ID)
+	}
+	return ids
 }
 
 func (ex *exporter) ruleFiles(rules []library.Item) []library.Item {

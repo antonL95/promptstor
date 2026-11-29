@@ -719,22 +719,22 @@ func TestLoadedTwiceInfo(t *testing.T) {
 
 func TestCheckReportsBlockedAndViolations(t *testing.T) {
 	env := home(t)
-	elsewhere := filepath.Join(t.TempDir(), "CLAUDE.md")
+	elsewhere := filepath.Join(t.TempDir(), "AGENTS.md")
 	writeFile(t, elsewhere, "# Elsewhere\n")
-	claudeMD := at(env, ".claude/CLAUDE.md")
-	if err := os.Remove(claudeMD); err != nil {
+	codexMD := at(env, ".codex/AGENTS.md")
+	if err := os.Remove(codexMD); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(elsewhere, claudeMD); err != nil {
+	if err := os.Symlink(elsewhere, codexMD); err != nil {
 		t.Fatal(err)
 	}
-	e := newEngine(env, adapter.ClaudeCode)
+	e := newEngine(env, adapter.Codex)
 	e.Builtins = []library.Item{{ID: ruleID, Kind: library.KindRule, Name: "Plain language", Body: "Company wording.", Locked: true}}
 
 	r := mustCheck(t, e, "")
 
 	symlinked := ofKind(r.Findings, drift.KindSymlinked)
-	if len(symlinked) != 1 || symlinked[0].Path != claudeMD || !strings.Contains(symlinked[0].Detail, elsewhere) {
+	if len(symlinked) != 1 || symlinked[0].Path != codexMD || !strings.Contains(symlinked[0].Detail, elsewhere) {
 		t.Errorf("symlinked:\n%s", dump(r.Findings))
 	}
 	violations := ofKind(r.Findings, drift.KindLockViolation)
@@ -883,20 +883,20 @@ func TestLastCheckRoundTrip(t *testing.T) {
 
 func TestDriftReportsExternal(t *testing.T) {
 	env := home(t)
-	e := newEngine(env, adapter.ClaudeCode, adapter.GeminiCLI)
+	e := newEngine(env, adapter.Codex, adapter.GeminiCLI)
 	mustSync(t, e, "")
-	claudeMD := at(env, ".claude/CLAUDE.md")
-	replaceIn(t, claudeMD, "Write in plain language.", "Written by a script.")
-	e.Config.External = []string{claudeMD}
+	codexMD := at(env, ".codex/AGENTS.md")
+	replaceIn(t, codexMD, "Write in plain language.", "Written by a script.")
+	e.Config.External = []string{codexMD}
 
 	r := mustCheck(t, e, "")
 
 	external := ofKind(r.Findings, drift.KindExternal)
-	if len(external) != 1 || external[0].Path != claudeMD || external[0].Detail != "managed externally: "+claudeMD || external[0].Tool != adapter.ClaudeCode {
+	if len(external) != 1 || external[0].Path != codexMD || external[0].Detail != "managed externally: "+codexMD || external[0].Tool != adapter.Codex {
 		t.Errorf("external:\n%s", dump(r.Findings))
 	}
 	for _, f := range r.Findings {
-		if f.Path == claudeMD && f.Kind != drift.KindExternal {
+		if f.Path == codexMD && f.Kind != drift.KindExternal {
 			t.Errorf("external path also reported as %s", f.Kind)
 		}
 	}

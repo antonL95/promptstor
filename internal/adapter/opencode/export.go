@@ -24,6 +24,7 @@ const (
 type exporter struct {
 	t           adapter.Target
 	l           layout
+	documents   []document
 	servers     map[string]mcpEntry
 	defined     map[string]serverDefinition
 	nested      bool
@@ -40,7 +41,7 @@ func (Adapter) Export(t adapter.Target, items []library.Item) ([]plan.Unit, []ad
 	if err != nil {
 		return nil, nil, err
 	}
-	ex := &exporter{t: t, l: l, servers: mergedServers(documents), defined: serverDefinitions(documents, l.at(jsoncName))}
+	ex := &exporter{t: t, l: l, documents: documents, servers: mergedServers(documents), defined: serverDefinitions(documents, l.at(jsoncName))}
 	ex.nested = hasServerNamedServers(l, documents)
 	ex.rules(items)
 	for _, it := range items {
@@ -107,7 +108,12 @@ func (ex *exporter) rules(items []library.Item) {
 			ids = append(ids, it.ID)
 		}
 	}
-	if content := mdrules.Render(always); len(content) > 0 {
+	content := mdrules.Render(always)
+	switch {
+	case len(content) == 0:
+	case adapter.RulesElsewhere(ex.t, ex.l.root, ex.l.at(instructionsName)):
+		ex.sideFile(always, ids, content)
+	default:
 		ex.add(plan.Unit{Path: ex.l.at(instructionsName), Kind: manifest.UnitSection, Content: content, Items: ids})
 	}
 }

@@ -429,24 +429,10 @@ func TestExportUserScope(t *testing.T) {
 	}
 	wantBlocked := map[string]string{
 		"<home>/.agents/skills/release-notes/SKILL.md": "not created by promptstor",
-		"<home>/.gemini/GEMINI.md":                     "symlinked -> ../dotfiles/gemini/GEMINI.md",
 		"<home>/.gemini/commands/git/commit.toml":      "not created by promptstor",
 	}
 	if !maps.Equal(blocked, wantBlocked) {
 		t.Errorf("blocked %v", blocked)
-	}
-}
-
-func TestExportSymlinkedMemoryFileBlocked(t *testing.T) {
-	tg := target(t, "basic", adapter.ScopeUser, adapter.GeminiCLI)
-	units, _ := export(t, tg, libraryItems()[:1])
-	before := testenv.TreeHash(t, tg.Env.Home)
-	changes := diff(t, units)
-	if len(changes) != 1 || !strings.HasPrefix(changes[0].Blocked, "symlinked -> ../dotfiles/gemini/GEMINI.md") {
-		t.Errorf("changes %+v", changes)
-	}
-	if testenv.TreeHash(t, tg.Env.Home) != before {
-		t.Error("the home changed")
 	}
 }
 
