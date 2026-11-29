@@ -53,10 +53,11 @@ Here is what PromptStor will do:
   Also: edit guards on, PromptStor MCP server added to every agent.
   Everything is backed up first. Undo with one command.
 
-  > Apply
-    Change what is shared
-    Review the 6 differences
-    Cancel
+> Apply
+  Change what is shared
+  Review the 6 differences
+  Cancel
+up/down move, enter choose, esc cancel
 ```
 
 - **Share with every agent** covers rules, skills, commands, subagents and denies, including those that only one agent has.
@@ -73,8 +74,8 @@ The summary can also carry short notes, for example what an agent cannot use, wh
 PromptStor takes a snapshot, writes the library and syncs every agent. The result looks like this.
 
 ```
-Done. Claude Code, Codex and opencode now share 18 rules, 21 skills, 3
-commands and 2 denies.
+Done. Claude Code, Codex and opencode now share 18 rules, 21 skills, 3 commands
+and 2 denies.
 
 Try it: ask Claude Code "what are my rules for local development?"
 Undo everything: promptstor restore <snapshot>
