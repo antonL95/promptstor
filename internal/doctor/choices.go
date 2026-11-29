@@ -2,7 +2,9 @@ package doctor
 
 import (
 	"bytes"
+	"cmp"
 	"maps"
+	"reflect"
 	"slices"
 
 	"github.com/antonL95/promptstor/internal/adapter"
@@ -28,6 +30,7 @@ type choice struct {
 	versions    map[string]library.Item
 	winner      string
 	replaces    []plan.SnapshotEntry
+	kept        map[string]string
 }
 
 type firstRunChoices struct {
@@ -56,6 +59,7 @@ func (d *doctor) decide(s *firstRunState) (*firstRunChoices, error) {
 			}
 			links = append(links, linked...)
 		}
+		ch.kept = maps.Clone(cand.originals)
 		if err := d.reach(ch, s.selected); err != nil {
 			return nil, err
 		}
@@ -125,18 +129,20 @@ func sameItem(a, b library.Item) bool {
 }
 
 func sameContent(a, b library.Item) bool {
+	if a.Description != b.Description || !sameFrontmatter(a, b) {
+		return false
+	}
 	if a.Kind == library.KindRule {
 		return ruleText(a) == ruleText(b)
 	}
-	if a.Description != b.Description || a.Body != b.Body || len(a.Files) != len(b.Files) {
-		return false
-	}
-	for name, f := range a.Files {
-		if other, found := b.Files[name]; !found || !bytes.Equal(f.Data, other.Data) {
-			return false
-		}
-	}
-	return true
+	return a.Body == b.Body && maps.EqualFunc(a.Files, b.Files, func(x, y library.File) bool { return bytes.Equal(x.Data, y.Data) })
+}
+
+func sameFrontmatter(a, b library.Item) bool {
+	return cmp.Or(a.Activation, library.ActivationAlways) == cmp.Or(b.Activation, library.ActivationAlways) &&
+		slices.Equal(a.Scope, b.Scope) &&
+		maps.EqualFunc(a.Meta, b.Meta, reflect.DeepEqual) &&
+		maps.EqualFunc(a.Native, b.Native, reflect.DeepEqual)
 }
 
 func (d *doctor) reach(ch *choice, selected []string) error {

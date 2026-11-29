@@ -18,6 +18,13 @@ import (
 
 const rulesDirName = "rules"
 
+const (
+	keptOwnFile   = "own file"
+	keptImported  = "imported"
+	keptLinked    = "linked"
+	keptIdentical = "identical"
+)
+
 type adoption struct {
 	adopt []string
 }
@@ -44,7 +51,7 @@ func (d *doctor) collectFiles(cands []*candidate, external func(string) bool) (a
 			return adoption{}, err
 		}
 		if loadsElsewhere(c.it, units, external) {
-			c.keepsOriginalFor(c.tool)
+			c.keepsOriginalFor(c.tool, originReason(c.it))
 			continue
 		}
 		if handWritten(c.it) {
@@ -76,16 +83,16 @@ func (d *doctor) settleCopies(s *firstRunState, ch *choice) ([]string, error) {
 			return nil, err
 		}
 		if len(linked) > 0 {
-			c.keepsOriginalFor(tool)
+			c.keepsOriginalFor(tool, keptLinked)
 			links = append(links, linked...)
 			continue
 		}
 		held, holds := ch.versions[tool]
-		if !holds || tool == c.tool || held.Source == "" || s.isExternal(held.Source) {
+		if !holds || held.Source == "" || held.Source == c.it.Source || s.isExternal(held.Source) {
 			continue
 		}
 		if loadsElsewhere(held, units, s.isExternal) {
-			c.keepsOriginalFor(tool)
+			c.keepsOriginalFor(tool, copyReason(held, c.it))
 			continue
 		}
 		foreign, err := foreignFiles(sameFiles(units, held.Source))
@@ -94,8 +101,8 @@ func (d *doctor) settleCopies(s *firstRunState, ch *choice) ([]string, error) {
 		}
 		switch {
 		case len(foreign) == 0:
-		case sameContent(held, c.it) || !onlyItemAt(s, tool, held):
-			c.keepsOriginalFor(tool)
+		case !onlyItemAt(s, tool, held):
+			c.keepsOriginalFor(tool, copyReason(held, c.it))
 		default:
 			ch.replaces = append(ch.replaces, foreign...)
 		}
@@ -195,7 +202,27 @@ func (d *doctor) exportFor(c *candidate, tool string) ([]plan.Unit, []adapter.Un
 	return units, unsupported, nil
 }
 
-func (c *candidate) keepsOriginalFor(tool string) {
+func originReason(held library.Item) string {
+	if handWritten(held) {
+		return keptImported
+	}
+	return keptOwnFile
+}
+
+func copyReason(held, chosen library.Item) string {
+	if sameContent(held, chosen) {
+		return keptIdentical
+	}
+	return originReason(held)
+}
+
+func (c *candidate) keepsOriginalFor(tool, reason string) {
+	if c.originals == nil {
+		c.originals = map[string]string{}
+	}
+	if c.originals[tool] == "" {
+		c.originals[tool] = reason
+	}
 	if !slices.Contains(c.it.Targets.Exclude, tool) {
 		c.it.Targets.Exclude = append(c.it.Targets.Exclude, tool)
 		slices.Sort(c.it.Targets.Exclude)

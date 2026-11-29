@@ -14,6 +14,7 @@ import (
 	"github.com/antonL95/promptstor/internal/engine"
 	"github.com/antonL95/promptstor/internal/library"
 	"github.com/antonL95/promptstor/internal/paths"
+	"github.com/antonL95/promptstor/internal/plan"
 )
 
 type applyingPrompter struct{}
@@ -182,6 +183,9 @@ func TestSymlinkedLosingCopyIsLeftAlone(t *testing.T) {
 			if got := (&doctor{e: replaceEngine(env)}).replacements(c); len(got) != 0 {
 				t.Errorf("replacements %v, want none", got)
 			}
+			if got := findChoice(t, c, library.KindSkill, "testing").kept[adapter.ClaudeCode]; got != "linked" {
+				t.Errorf("claude-code kept for %q, want linked", got)
+			}
 			applyFirstRun(t, env, adapter.Codex)
 			if got := contentOf(t, claudeSkill(env, "SKILL.md")); got != claudeVersion {
 				t.Errorf("symlinked copy SKILL.md written:\n%s", got)
@@ -193,28 +197,79 @@ func TestSymlinkedLosingCopyIsLeftAlone(t *testing.T) {
 	}
 }
 
-func TestIdenticalCopyKeepsItsOriginal(t *testing.T) {
-	env := fiveAgentHome(t)
-	addFile(t, claudeSkill(env, "SKILL.md"), codexVersion)
-	addFile(t, sharedSkill(env, "SKILL.md"), codexVersion)
-
-	applyFirstRun(t, env, adapter.ClaudeCode)
-
-	if got := contentOf(t, sharedSkill(env, "SKILL.md")); got != codexVersion {
-		t.Errorf("identical copy rewritten:\n%s", got)
-	}
-	var out strings.Builder
-	e := replaceEngine(env)
-	cfg, _, err := config.Load(env.ConfigFile())
+func editLibrarySkill(t *testing.T, env paths.Env, name, body string) {
+	t.Helper()
+	items, err := library.LoadLayer(env.LibraryDir(), library.LayerPersonal, library.LoadOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
+	at := slices.IndexFunc(items, func(it library.Item) bool { return it.Kind == library.KindSkill && it.Name == name })
+	if at < 0 {
+		t.Fatalf("no skill %q in the library", name)
+	}
+	items[at].Body = body
+	if _, err := library.WriteItem(env.LibraryDir(), items[at]); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestIdenticalCopyIsAdoptedAndFollowsTheLibrary(t *testing.T) {
+	env := fiveAgentHome(t)
+	env.StateHome = filepath.Join(t.TempDir(), "state")
+	handFormatted := "---\ndescription: \"Run every test.\"\nname: testing\n---\nRun every test.\n"
+	addFile(t, claudeSkill(env, "SKILL.md"), codexVersion)
+	addFile(t, sharedSkill(env, "SKILL.md"), handFormatted)
+
+	c, _ := decideIn(t, env, &onlyPrimary{}, adapter.ClaudeCode)
+	skill := findChoice(t, c, library.KindSkill, "testing")
+	if skill.group != GroupShared || len(skill.cand.it.Targets.Exclude) != 0 {
+		t.Errorf("group %v excludes %v, want shared with nobody excluded", skill.group, skill.cand.it.Targets.Exclude)
+	}
+
+	cfg := applyFirstRun(t, env, adapter.ClaudeCode)
+
+	if !slices.Contains(cfg.Adopted, sharedSkill(env, "SKILL.md")) {
+		t.Errorf("config adopted %v lacks the shared copy", cfg.Adopted)
+	}
+	e := replaceEngine(env)
 	e.Config = cfg
+	var out strings.Builder
 	if _, err := Run(e, applyingPrompter{}, &out, Options{Check: true}); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(out.String(), sharedSkill(env, "SKILL.md")) {
-		t.Errorf("check reports the untouched identical copy:\n%s", out.String())
+		t.Errorf("check reports the adopted copy:\n%s", out.String())
+	}
+
+	editLibrarySkill(t, env, "testing", "Run every test twice.\n")
+	if _, _, err := e.Sync("", plan.Options{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := contentOf(t, sharedSkill(env, "SKILL.md")); !strings.Contains(got, "Run every test twice.") {
+		t.Errorf("the library edit did not reach the codex copy:\n%s", got)
+	}
+
+	if _, err := replaceEngine(env).Backups().Restore(cfg.FirstRunSnapshot, "", false); err != nil {
+		t.Fatal(err)
+	}
+	if got := contentOf(t, sharedSkill(env, "SKILL.md")); got != handFormatted {
+		t.Errorf("restored copy:\n%q\nwant\n%q", got, handFormatted)
+	}
+}
+
+func TestCopyDifferingOnlyInFrontmatterIsDifferent(t *testing.T) {
+	env := fiveAgentHome(t)
+	addFile(t, claudeSkill(env, "SKILL.md"), codexVersion)
+	addFile(t, sharedSkill(env, "SKILL.md"), "---\nname: testing\ndescription: Run every test.\nallowed-tools: Read\n---\nRun every test.\n")
+
+	c, _ := decideIn(t, env, &onlyPrimary{}, adapter.ClaudeCode)
+
+	skill := findChoice(t, c, library.KindSkill, "testing")
+	if skill.group != GroupDifferent {
+		t.Errorf("group %v, want different", skill.group)
+	}
+	if got := (&doctor{e: replaceEngine(env)}).replacements(c); !slices.Equal(got, []string{sharedSkill(env, "SKILL.md")}) {
+		t.Errorf("replacements %v, want the shared copy", got)
 	}
 }
 
@@ -256,11 +311,16 @@ func TestDifferingRuleFileHoldingOtherRulesIsNotReplaced(t *testing.T) {
 	}
 }
 
-func TestDifferingCopyAtAPathPromptStorCannotOwnStays(t *testing.T) {
+func TestDifferingCopyAtAPathPromptStorCannotOwnIsKeptAndRecorded(t *testing.T) {
 	env := fiveAgentHome(t)
 	claude := filepath.Join(env.Home, ".claude", "rules", "testing.md")
 	addFile(t, claude, "## Testing\n\nRun the unit tests.\n")
 	addFile(t, filepath.Join(env.Home, ".codex", "AGENTS.md"), "## Testing\n\nRun every test.\n")
+
+	c, _ := decideIn(t, env, &onlyPrimary{}, adapter.Codex)
+	if got := findChoice(t, c, library.KindRule, "Testing").kept; got[adapter.ClaudeCode] != "own file" {
+		t.Errorf("kept %v, want claude-code kept for its own file", got)
+	}
 
 	applyFirstRun(t, env, adapter.Codex)
 
@@ -269,6 +329,45 @@ func TestDifferingCopyAtAPathPromptStorCannotOwnStays(t *testing.T) {
 	}
 	if got := contentOf(t, filepath.Join(env.Home, ".claude", "CLAUDE.md")); strings.Contains(got, "Run every test.") {
 		t.Errorf("claude-code got a second copy:\n%s", got)
+	}
+}
+
+func TestEveryExclusionIsRecordedWithItsReason(t *testing.T) {
+	imported := func(body string) func(t *testing.T, env paths.Env) {
+		return func(t *testing.T, env paths.Env) {
+			appendFile(t, filepath.Join(env.Home, ".claude", "CLAUDE.md"), "\n@~/notes/testing.md\n")
+			addFile(t, filepath.Join(env.Home, "notes", "testing.md"), "## Testing\n\n"+body+"\n")
+			addFile(t, filepath.Join(env.Home, ".codex", "AGENTS.md"), "## Testing\n\nRun every test.\n")
+		}
+	}
+	ownRulesFile := func(t *testing.T, env paths.Env) {
+		addFile(t, filepath.Join(env.Home, ".claude", "rules", "testing.md"), "## Testing\n\nRun every test.\n")
+	}
+	for _, tc := range []struct {
+		name, primary, reason string
+		prepare               func(t *testing.T, env paths.Env)
+	}{
+		{"differing import", adapter.Codex, "imported", imported("Run the unit tests.")},
+		{"identical import", adapter.Codex, "identical", imported("Run every test.")},
+		{"imported by the winner", adapter.ClaudeCode, "imported", imported("Run the unit tests.")},
+		{"the winner's own rules file", adapter.ClaudeCode, "own file", ownRulesFile},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env := fiveAgentHome(t)
+			tc.prepare(t, env)
+
+			c, _ := decideIn(t, env, &onlyPrimary{}, tc.primary)
+
+			rule := findChoice(t, c, library.KindRule, "Testing")
+			if got := rule.kept[adapter.ClaudeCode]; got != tc.reason {
+				t.Errorf("claude-code kept for %q, want %q", got, tc.reason)
+			}
+			for _, tool := range rule.cand.it.Targets.Exclude {
+				if rule.kept[tool] == "" {
+					t.Errorf("%s is excluded without a recorded reason: %v", tool, rule.kept)
+				}
+			}
+		})
 	}
 }
 

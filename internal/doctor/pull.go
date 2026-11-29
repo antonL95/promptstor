@@ -9,12 +9,13 @@ import (
 )
 
 type candidate struct {
-	it      library.Item
-	tool    string
-	target  adapter.Target
-	drop    bool
-	stored  bool
-	sources []string
+	it        library.Item
+	tool      string
+	target    adapter.Target
+	drop      bool
+	stored    bool
+	sources   []string
+	originals map[string]string
 }
 
 func (c *candidate) kept() bool { return !c.drop }
