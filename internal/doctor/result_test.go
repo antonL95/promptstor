@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -77,7 +78,7 @@ func TestResultNamesOnlyAgentsThatReceivedItems(t *testing.T) {
 		if got, want := doneLine(result), "Done. Claude Code and Codex now share 1 rule."; got != want {
 			t.Errorf("done line %q, want %q:\n%s", got, want, result)
 		}
-		if !strings.Contains(result, "Gemini CLI gets nothing shared: "+route+".") {
+		if !strings.Contains(flat(result), "Gemini CLI gets nothing shared: "+route+".") {
 			t.Errorf("result does not say why Gemini CLI got nothing:\n%s", result)
 		}
 	})
@@ -101,14 +102,167 @@ func TestResultNamesOnlyAgentsThatReceivedItems(t *testing.T) {
 
 		out := runFirst(t, env, &summaryPrompter{}, Options{Primary: adapter.ClaudeCode})
 
-		want := `opencode does not get the shared rules: add "~/.config/opencode/promptstor.md" to instructions in ~/.config/opencode/opencode.jsonc.`
-		if !strings.Contains(out, want) {
+		want := `: add "~/.config/opencode/promptstor.md" to instructions in ~/.config/opencode/opencode.jsonc.`
+		if !regexp.MustCompile(`opencode gets [^:]*, not the rules`).MatchString(flat(out)) || !strings.Contains(flat(out), want) {
 			t.Errorf("result lacks %q:\n%s", want, out)
+		}
+		if done := doneLine(out); strings.Contains(done, "opencode") {
+			t.Errorf("the Done sentence claims sharing for opencode: %s", done)
 		}
 		if _, err := os.Lstat(filepath.Join(env.Home, ".config", "opencode", "promptstor.md")); err == nil {
 			t.Error("a side file was written that opencode never loads")
 		}
 	})
+}
+
+func flat(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+func TestResultDoneNamesOnlyAgentsWithEveryItem(t *testing.T) {
+	t.Run("partly", func(t *testing.T) {
+		c := resultChoices(
+			storedChoice(library.KindRule, "Reviews", "ps_R1", adapter.ClaudeCode),
+			storedChoice(library.KindRule, "Testing", "ps_R2", adapter.ClaudeCode),
+			storedChoice(library.KindSkill, "lint", "ps_S1", adapter.ClaudeCode),
+		)
+		everyone := []string{adapter.ClaudeCode, adapter.Codex, adapter.GeminiCLI}
+		synced := engine.Plan{
+			Changes: []plan.FileChange{
+				delivered("a", "ps_R1", everyone...),
+				delivered("b", "ps_R2", adapter.ClaudeCode, adapter.Codex),
+				delivered("c", "ps_S1", everyone...),
+			},
+			Unsupported: []adapter.Unsupported{{ItemID: "ps_R2", Name: "Testing", Tool: adapter.GeminiCLI, Reason: "the rule is too long for Gemini CLI"}},
+		}
+
+		result := renderResult(c, synced, "")
+
+		if got, want := doneLine(result), "Done. Claude Code and Codex now share 2 rules and 1 skill."; got != want {
+			t.Errorf("done line %q, want %q:\n%s", got, want, result)
+		}
+		if want := "Gemini CLI gets 1 of 2 rules and 1 skill: the rule is too long for Gemini CLI."; !strings.Contains(flat(result), want) {
+			t.Errorf("result lacks %q:\n%s", want, result)
+		}
+	})
+	t.Run("a whole kind missing", func(t *testing.T) {
+		c := resultChoices(
+			storedChoice(library.KindRule, "Reviews", "ps_R1", adapter.ClaudeCode),
+			storedChoice(library.KindSkill, "lint", "ps_S1", adapter.ClaudeCode),
+		)
+		synced := engine.Plan{
+			Changes: []plan.FileChange{
+				delivered("a", "ps_R1", adapter.ClaudeCode, adapter.Codex),
+				delivered("c", "ps_S1", adapter.ClaudeCode, adapter.Codex, adapter.GeminiCLI),
+			},
+			Unsupported: []adapter.Unsupported{{ItemID: "ps_R1", Name: "Reviews", Tool: adapter.GeminiCLI, Reason: `add "~/.gemini/promptstor.md" to context.fileName in ~/.gemini/settings.json`}},
+		}
+
+		result := renderResult(c, synced, "")
+
+		if want := `Gemini CLI gets 1 skill, not the rules: add "~/.gemini/promptstor.md" to context.fileName in ~/.gemini/settings.json.`; !strings.Contains(flat(result), want) {
+			t.Errorf("result lacks %q:\n%s", want, result)
+		}
+	})
+	t.Run("no agent got everything", func(t *testing.T) {
+		c := resultChoices(
+			storedChoice(library.KindRule, "Reviews", "ps_R1", adapter.ClaudeCode),
+			storedChoice(library.KindSkill, "lint", "ps_S1", adapter.ClaudeCode),
+		)
+		synced := engine.Plan{Changes: []plan.FileChange{
+			delivered("a", "ps_R1", adapter.ClaudeCode, adapter.Codex),
+			delivered("c", "ps_S1", adapter.Codex, adapter.GeminiCLI),
+		}}
+
+		result := renderResult(c, synced, "")
+
+		if got, want := doneLine(result), "Done. PromptStor shared 1 rule and 1 skill."; got != want {
+			t.Errorf("done line %q, want %q:\n%s", got, want, result)
+		}
+		for _, want := range []string{"Claude Code gets 1 rule, not the skills.", "Codex gets 1 rule and 1 skill.", "Gemini CLI gets 1 skill, not the rules."} {
+			if !strings.Contains(flat(result), want) {
+				t.Errorf("result lacks %q:\n%s", want, result)
+			}
+		}
+	})
+}
+
+func TestReachFallbackOnlyWhereTheSyncSaysNothing(t *testing.T) {
+	skill := storedChoice(library.KindSkill, "lint", "ps_S1", adapter.ClaudeCode)
+	skill.reach = []string{adapter.ClaudeCode, adapter.Codex, adapter.GeminiCLI}
+	blocked := delivered(".gemini/skills/lint/SKILL.md", "ps_S1", adapter.GeminiCLI)
+	blocked.Blocked = plan.ReasonEditedByHand
+	got := received(engine.Plan{Changes: []plan.FileChange{delivered(".agents/skills/lint/SKILL.md", "ps_S1", adapter.ClaudeCode), blocked}})
+
+	if !got.reached(skill, adapter.Codex) {
+		t.Error("codex, which reads the shared skills folder another agent's unit wrote, is not counted")
+	}
+	if got.reached(skill, adapter.GeminiCLI) {
+		t.Error("gemini-cli is counted though its unit is blocked")
+	}
+}
+
+func TestSideFileLineSaysWhyTheRulesFileIsSkipped(t *testing.T) {
+	home := t.TempDir()
+	linked := filepath.Join(home, ".claude", "CLAUDE.md")
+	addFile(t, filepath.Join(home, "dotfiles", "CLAUDE.md"), "rules\n")
+	if err := os.MkdirAll(filepath.Dir(linked), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(home, "dotfiles", "CLAUDE.md"), linked); err != nil {
+		t.Fatal(err)
+	}
+	external := filepath.Join(home, ".gemini", "GEMINI.md")
+	addFile(t, external, "rules\n")
+	unit := func(tool, path, standsIn string) plan.FileChange {
+		return plan.FileChange{Path: path, Op: plan.OpCreate, Units: []plan.Unit{{Tool: tool, Path: path, Kind: manifest.UnitFile, StandsIn: standsIn}}}
+	}
+	c := &firstRunChoices{home: home}
+	synced := engine.Plan{Changes: []plan.FileChange{
+		unit(adapter.ClaudeCode, filepath.Join(home, ".claude", "rules", "promptstor.md"), linked),
+		unit(adapter.GeminiCLI, filepath.Join(home, ".gemini", "promptstor.md"), external),
+	}}
+
+	lines := flat(strings.Join(sideFileLines(c, synced), "\n"))
+
+	for _, want := range []string{
+		"Claude Code gets the shared rules from ~/.claude/rules/promptstor.md, because ~/.claude/CLAUDE.md is a symlink.",
+		"Gemini CLI gets the shared rules from ~/.gemini/promptstor.md, because ~/.gemini/GEMINI.md is managed externally.",
+	} {
+		if !strings.Contains(lines, want) {
+			t.Errorf("side file lines lack %q:\n%s", want, lines)
+		}
+	}
+}
+
+func TestResultLinesFitEightyColumns(t *testing.T) {
+	c := resultChoices(storedChoice(library.KindRule, "Reviews", "ps_R1", adapter.ClaudeCode))
+	long := filepath.Join(resultHome, ".config", "a-rather-long-folder-name", "with-another-long-folder-name", "AGENTS.md")
+	c.blocked = []blockedFile{{path: long, reason: plan.ReasonEditedByHand}}
+	c.problems = []drift.Finding{{Kind: drift.KindAckRequired, Tool: adapter.Codex, Name: "Permissions from claude-code and opencode", Detail: "deny paths cannot be expressed in Codex, so the paths stay readable"}}
+	side := delivered(".claude/rules/promptstor.md", "ps_R1", adapter.ClaudeCode, adapter.Codex)
+	side.Units[0].StandsIn = long
+	synced := engine.Plan{
+		Changes:     []plan.FileChange{side},
+		Unsupported: []adapter.Unsupported{{ItemID: "ps_R1", Name: "Reviews", Tool: adapter.GeminiCLI, Reason: `add "~/.gemini/promptstor.md" to context.fileName in ~/.gemini/settings.json`}},
+	}
+
+	result := renderResult(c, synced, "20261129T100000Z-0001")
+
+	needs := false
+	for line := range strings.SplitSeq(result, "\n") {
+		if n := len([]rune(line)); n > fallbackCols {
+			t.Errorf("line of %d columns: %q", n, line)
+		}
+		if line == strings.TrimSuffix(resultNeeds, "\n") {
+			needs = true
+			continue
+		}
+		if needs && line != "" && !strings.HasPrefix(line, "  ") {
+			t.Errorf("problem line without its indent: %q", line)
+		}
+	}
+	if !strings.Contains(result, "\n    ") {
+		t.Errorf("no wrapped problem line keeps a hanging indent:\n%s", result)
+	}
 }
 
 func TestResultGolden(t *testing.T) {
@@ -117,8 +271,15 @@ func TestResultGolden(t *testing.T) {
 	deny := storedChoice(library.KindPermission, "rm -rf", "ps_D1", adapter.ClaudeCode)
 	c := resultChoices(rule, skill, deny)
 	c.problems = []drift.Finding{{Kind: drift.KindAckRequired, Tool: adapter.GeminiCLI, Name: "rm -rf", Detail: "deny commands cannot be expressed"}}
-	side := delivered(".claude/rules/promptstor.md", "ps_R1", adapter.ClaudeCode)
-	side.Units[0].StandsIn = filepath.Join(resultHome, ".claude", "CLAUDE.md")
+	c.home = t.TempDir()
+	standsIn := filepath.Join(c.home, ".claude", "CLAUDE.md")
+	addFile(t, filepath.Join(c.home, "dotfiles", "CLAUDE.md"), "rules\n")
+	addFile(t, filepath.Join(c.home, ".claude", "rules", "keep.md"), "rules\n")
+	if err := os.Symlink(filepath.Join(c.home, "dotfiles", "CLAUDE.md"), standsIn); err != nil {
+		t.Fatal(err)
+	}
+	sidePath := filepath.Join(c.home, ".claude", "rules", "promptstor.md")
+	side := plan.FileChange{Path: sidePath, Op: plan.OpCreate, Units: []plan.Unit{{Tool: adapter.ClaudeCode, Path: sidePath, Kind: manifest.UnitFile, Items: []library.ID{"ps_R1"}, StandsIn: standsIn}}}
 	synced := engine.Plan{
 		Changes: []plan.FileChange{
 			side,
@@ -241,7 +402,8 @@ func TestResultListsProblemsAfterDone(t *testing.T) {
 		want := []string{
 			"  ~/.codex/AGENTS.md is blocked (edited by hand)",
 			"  ~/.codex/config.toml is blocked (shared file conflict: two owners)",
-			"  Claude Code: Reviews in ~/.claude/CLAUDE.md: PromptStor's part of this file is still there",
+			"  Claude Code: Reviews in ~/.claude/CLAUDE.md: PromptStor's part of this file",
+			"    is still there",
 			"  Codex: Permissions: deny paths cannot be expressed",
 		}
 		if !slices.Equal(problems, want) {
@@ -413,6 +575,47 @@ func TestJSONKeepsFieldsAndAddsSummaryCounts(t *testing.T) {
 	}
 }
 
+func TestJSONAcknowledgesOnlySourcesAndAgentsThatFallShort(t *testing.T) {
+	env := fiveAgentHome(t)
+	addFile(t, filepath.Join(env.Home, ".claude", "settings.json"), "{\n  \"permissions\": {\n    \"deny\": [\"Bash(rm:*)\", \"Read(~/.ssh/**)\"]\n  }\n}\n")
+	d := summaryDoctor(env, &refusingPrompter{}, Options{JSON: true, Yes: true, Primary: adapter.ClaudeCode})
+	s := &firstRunState{}
+	if _, err := d.firstRun(s); err != nil {
+		t.Fatal(err)
+	}
+
+	_, denies := d.summaryDocument(s.choices)
+
+	acks, err := policy.LoadAcks(env.AcksPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	enforcing := 0
+	for _, ch := range s.choices.items {
+		if !sharedDeny(ch) || !ch.cand.stored {
+			continue
+		}
+		want := union(ch.cand.sources, union(ch.partly, ch.unsupported))
+		at := slices.IndexFunc(denies, func(deny denyJSON) bool { return deny.Item == ch.cand.it.ID })
+		if at < 0 || !slices.Equal(denies[at].Acknowledged, want) {
+			t.Errorf("%s acknowledged %v, want %v", ch.cand.it.Name, denies, want)
+		}
+		hash := library.ContentHash(ch.cand.it)
+		for _, tool := range ch.reach {
+			if slices.Contains(want, tool) {
+				continue
+			}
+			enforcing++
+			if acks.Has(ch.cand.it.ID, tool, hash) {
+				t.Errorf("%s is acknowledged for %s, which enforces it fully", ch.cand.it.Name, tool)
+			}
+		}
+	}
+	if enforcing == 0 {
+		t.Fatal("the fixture has no agent that enforces a shared deny fully, so over acknowledging goes unseen")
+	}
+}
+
 func TestPathsUnderHomePrintWithTilde(t *testing.T) {
 	for _, tc := range []struct{ path, want string }{
 		{"/home/fixture/.claude/CLAUDE.md", "~/.claude/CLAUDE.md"},
@@ -448,7 +651,7 @@ func TestResultSaysWhereASymlinkedAgentGetsItsRules(t *testing.T) {
 	out := runFirst(t, env, &summaryPrompter{}, Options{Primary: adapter.Codex})
 
 	want := "Claude Code gets the shared rules from ~/.claude/rules/promptstor.md, because ~/.claude/CLAUDE.md is a symlink."
-	if !strings.Contains(out, want) {
+	if !strings.Contains(flat(out), want) {
 		t.Errorf("result lacks %q:\n%s", want, out)
 	}
 }

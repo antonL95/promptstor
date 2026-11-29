@@ -10,22 +10,27 @@ import (
 	"github.com/antonL95/promptstor/internal/adapter"
 	"github.com/antonL95/promptstor/internal/drift"
 	"github.com/antonL95/promptstor/internal/engine"
+	"github.com/antonL95/promptstor/internal/fsx"
 	"github.com/antonL95/promptstor/internal/library"
 	"github.com/antonL95/promptstor/internal/manifest"
 	"github.com/antonL95/promptstor/internal/plan"
 )
 
 const (
-	resultUndo      = "Undo everything: promptstor restore %s\n"
-	resultDetails   = "Details: promptstor status\n"
-	resultNeeds     = "Needs you, run promptstor doctor:\n"
-	resultNothing   = "%s gets nothing shared"
-	resultNoRules   = "%s does not get the shared rules"
-	resultSideFile  = "%s gets the shared rules from %s, because %s is a symlink."
-	resultTryRule   = "Try it: ask %s \"what are my rules for %s?\""
-	resultTrySkill  = "Try it: ask %s to use the %s skill"
-	resultTryCmd    = "Try it: run /%s in %s"
-	resultOnlyAgent = "Done. Only %s was found, so nothing is shared yet. %s now in the library."
+	resultUndo         = "Undo everything: promptstor restore %s\n"
+	resultDetails      = "Details: promptstor status\n"
+	resultNeeds        = "Needs you, run promptstor doctor:\n"
+	resultNothing      = "%s gets nothing shared"
+	resultSharedOnly   = "Done. PromptStor shared %s."
+	resultSideFile     = "%s gets the shared rules from %s, because %s %s."
+	stateLinkedFile    = "is a symlink"
+	stateLinkedDir     = "is in a symlinked folder"
+	stateManagedOut    = "is managed externally"
+	reasonAcknowledged = "acknowledged: "
+	resultTryRule      = "Try it: ask %s \"what are my rules for %s?\""
+	resultTrySkill     = "Try it: ask %s to use the %s skill"
+	resultTryCmd       = "Try it: run /%s in %s"
+	resultOnlyAgent    = "Done. Only %s was found, so nothing is shared yet. %s now in the library."
 )
 
 type delivery struct {
@@ -71,11 +76,12 @@ func (got deliveries) reached(ch *choice, tool string) bool {
 type sharedResult struct {
 	kinds   kindCount
 	agents  map[string]bool
+	got     map[string]*kindCount
 	counted []*choice
 }
 
 func shareResult(c *firstRunChoices, got deliveries) sharedResult {
-	r := sharedResult{agents: map[string]bool{}}
+	r := sharedResult{agents: map[string]bool{}, got: map[string]*kindCount{}}
 	need := min(2, len(c.tools))
 	for _, ch := range c.items {
 		if !ch.shared() || !ch.cand.kept() || !ch.cand.stored {
@@ -89,6 +95,10 @@ func shareResult(c *firstRunChoices, got deliveries) sharedResult {
 		r.counted = append(r.counted, ch)
 		for _, tool := range reached {
 			r.agents[tool] = true
+			if r.got[tool] == nil {
+				r.got[tool] = &kindCount{}
+			}
+			r.got[tool].add(itemLabel(ch))
 		}
 	}
 	return r
@@ -104,7 +114,10 @@ func renderResult(c *firstRunChoices, synced engine.Plan, snapshot string) strin
 	var out strings.Builder
 	out.WriteString(strings.Join(wrap(doneText(c, r), fallbackCols), "\n") + "\n")
 	if lines := slices.Concat(r.missing(c, synced, got), sideFileLines(c, synced)); len(lines) > 0 {
-		out.WriteString("\n" + strings.Join(lines, "\n") + "\n")
+		out.WriteString("\n")
+		for _, line := range lines {
+			out.WriteString(strings.Join(hanging(line, "", "  "), "\n") + "\n")
+		}
 	}
 	out.WriteString("\n")
 	if hint := r.tryIt(c, got); hint != "" {
@@ -117,7 +130,7 @@ func renderResult(c *firstRunChoices, synced engine.Plan, snapshot string) strin
 	if lines := problemLines(c, synced); len(lines) > 0 {
 		out.WriteString("\n" + resultNeeds)
 		for _, line := range lines {
-			out.WriteString("  " + line + "\n")
+			out.WriteString(strings.Join(hanging(line, "  ", "    "), "\n") + "\n")
 		}
 	}
 	return out.String()
@@ -144,37 +157,75 @@ func doneText(c *firstRunChoices, r sharedResult) string {
 	if len(r.counted) == 0 {
 		return "Done. Nothing is shared yet."
 	}
-	names := make([]string, 0, len(r.agents))
-	for _, tool := range byPreference(slices.Collect(maps.Keys(r.agents))) {
-		names = append(names, agentName(tool))
+	everything := joinNames(strings.Split(r.kinds.String(), ", "))
+	full := r.full(c)
+	if len(full) < 2 {
+		return fmt.Sprintf(resultSharedOnly, everything)
 	}
-	return fmt.Sprintf("Done. %s now share %s.", joinNames(names), joinNames(strings.Split(r.kinds.String(), ", ")))
+	names := make([]string, len(full))
+	for i, tool := range full {
+		names[i] = agentName(tool)
+	}
+	return fmt.Sprintf("Done. %s now share %s.", joinNames(names), everything)
+}
+
+func (r sharedResult) full(c *firstRunChoices) []string {
+	var full []string
+	for _, tool := range byPreference(c.tools) {
+		if got := r.got[tool]; got != nil && got.total() == r.kinds.total() {
+			full = append(full, tool)
+		}
+	}
+	return full
 }
 
 func (r sharedResult) missing(c *firstRunChoices, synced engine.Plan, got deliveries) []string {
 	if len(c.tools) < 2 || len(r.counted) == 0 {
 		return nil
 	}
-	rules := slices.DeleteFunc(slices.Clone(r.counted), func(ch *choice) bool { return ch.cand.it.Kind != library.KindRule })
+	named := r.full(c)
+	if len(named) < 2 {
+		named = nil
+	}
 	var lines []string
 	for _, tool := range byPreference(c.tools) {
-		lost := func(chs []*choice) []library.ID {
-			var ids []library.ID
-			for _, ch := range chs {
-				if !got.reached(ch, tool) {
-					ids = append(ids, ch.cand.it.ID)
-				}
+		if slices.Contains(named, tool) {
+			continue
+		}
+		var lost []library.ID
+		for _, ch := range r.counted {
+			if !got.reached(ch, tool) {
+				lost = append(lost, ch.cand.it.ID)
 			}
-			return ids
 		}
-		switch {
-		case !r.agents[tool]:
-			lines = append(lines, withReason(fmt.Sprintf(resultNothing, agentName(tool)), reasonFor(c, synced, tool, lost(r.counted))))
-		case len(rules) > 0 && len(lost(rules)) == len(rules):
-			lines = append(lines, withReason(fmt.Sprintf(resultNoRules, agentName(tool)), reasonFor(c, synced, tool, lost(rules))))
+		reason := reasonFor(c, synced, tool, lost)
+		if !r.agents[tool] {
+			lines = append(lines, withReason(fmt.Sprintf(resultNothing, agentName(tool)), reason))
+			continue
 		}
+		lines = append(lines, withReason(agentName(tool)+" gets "+r.partOf(r.got[tool]), reason))
 	}
 	return lines
+}
+
+func (r sharedResult) partOf(got *kindCount) string {
+	var have, without []string
+	for _, label := range r.kinds.labels() {
+		n, total := got.counts[label], r.kinds.counts[label]
+		switch {
+		case n == 0:
+			without = append(without, strings.TrimPrefix(counted(2, label), "2 "))
+		case n < total:
+			have = append(have, fmt.Sprintf("%d of %s", n, counted(total, label)))
+		default:
+			have = append(have, counted(n, label))
+		}
+	}
+	text := joinNames(have)
+	if len(without) > 0 {
+		text += ", not the " + joinNames(without)
+	}
+	return text
 }
 
 func withReason(line, reason string) string {
@@ -187,7 +238,7 @@ func withReason(line, reason string) string {
 func reasonFor(c *firstRunChoices, synced engine.Plan, tool string, ids []library.ID) string {
 	for _, u := range sortedUnsupported(synced.Unsupported) {
 		if u.Tool == tool && !adapter.Provided(u) && slices.Contains(ids, u.ItemID) {
-			return displayText(c.home, u.Reason)
+			return displayText(c.home, strings.TrimPrefix(u.Reason, reasonAcknowledged))
 		}
 	}
 	return ""
@@ -205,7 +256,7 @@ func sideFileLines(c *firstRunChoices, synced engine.Plan) []string {
 				continue
 			}
 			for tool := range strings.SplitSeq(u.Tool, ",") {
-				line := fmt.Sprintf(resultSideFile, agentName(tool), displayPath(c.home, u.Path), displayPath(c.home, u.StandsIn))
+				line := fmt.Sprintf(resultSideFile, agentName(tool), displayPath(c.home, u.Path), displayPath(c.home, u.StandsIn), elsewhereState(c.home, u.StandsIn))
 				if !seen[line] {
 					seen[line] = true
 					lines = append(lines, line)
@@ -214,6 +265,29 @@ func sideFileLines(c *firstRunChoices, synced engine.Plan) []string {
 		}
 	}
 	slices.Sort(lines)
+	return lines
+}
+
+func elsewhereState(home, path string) string {
+	link, linked, err := fsx.LinkedAncestor(home, path)
+	switch {
+	case err != nil || !linked:
+		return stateManagedOut
+	case link == path:
+		return stateLinkedFile
+	}
+	return stateLinkedDir
+}
+
+func hanging(text, first, rest string) []string {
+	lines := wrap(text, fallbackCols-len(rest))
+	for at := range lines {
+		if at == 0 {
+			lines[at] = first + lines[at]
+			continue
+		}
+		lines[at] = rest + lines[at]
+	}
 	return lines
 }
 

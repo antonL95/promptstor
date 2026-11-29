@@ -70,9 +70,14 @@ func (k *kindCount) total() int {
 	return total
 }
 
-func (k *kindCount) String() string {
+func (k *kindCount) labels() []string {
 	labels := slices.Clone(k.kinds)
 	slices.SortStableFunc(labels, func(a, b string) int { return kindRank(a) - kindRank(b) })
+	return labels
+}
+
+func (k *kindCount) String() string {
+	labels := k.labels()
 	parts := make([]string, len(labels))
 	for i, label := range labels {
 		parts[i] = counted(k.counts[label], label)
