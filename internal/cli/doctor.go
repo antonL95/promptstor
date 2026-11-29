@@ -8,6 +8,7 @@ import (
 
 	"github.com/antonL95/promptstor/internal/doctor"
 	"github.com/antonL95/promptstor/internal/notify"
+	"github.com/antonL95/promptstor/internal/tui"
 )
 
 const exitCancelled = 130
@@ -17,7 +18,7 @@ func (d Deps) prompter(in io.Reader, out io.Writer, opt doctor.Options) doctor.P
 	case opt.JSON:
 		return doctor.LinePrompter(in, io.Discard, d.TTY, true)
 	case !opt.Yes && d.interactive():
-		return doctor.TermPrompter(in, out, d.Term)
+		return tui.New(in, out, d.Term, d.Env.Getenv)
 	}
 	return doctor.LinePrompter(in, out, d.TTY, opt.Yes)
 }

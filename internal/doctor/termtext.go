@@ -6,7 +6,11 @@ import (
 	"unicode/utf8"
 )
 
-const ellipsis = "…"
+const (
+	fallbackCols = 80
+	fallbackRows = 24
+	ellipsis     = "…"
+)
 
 func Printable(s string) string { return printable(s) }
 

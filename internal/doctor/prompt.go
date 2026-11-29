@@ -14,8 +14,14 @@ const DetailSep = "\t"
 
 var (
 	ErrNoAnswer   = errors.New("no answer")
+	ErrCancelled  = errors.New("cancelled")
 	errNoTerminal = errors.New("doctor needs a terminal or --yes")
 )
+
+type Terminal interface {
+	Size() (cols, rows int, err error)
+	DiscardInput() error
+}
 
 type Prompter interface {
 	Select(q string, opts []string, def int) (int, error)
@@ -56,7 +62,7 @@ func (p *linePrompter) Select(q string, opts []string, def int) (int, error) {
 	}
 	p.options(q, opts)
 	if p.yes {
-		p.printf("%s: %s (--yes)\n", q, opts[def])
+		p.printf("%s: %s (--yes)\n", q, inParens(opts[def]))
 		return def, nil
 	}
 	for {
@@ -82,7 +88,7 @@ func (p *linePrompter) MultiSelect(q string, opts []string, defs []int) ([]int, 
 	if p.yes {
 		var labels []string
 		for _, at := range defs {
-			labels = append(labels, opts[at])
+			labels = append(labels, inParens(opts[at]))
 		}
 		p.printf("%s: %s (--yes)\n", q, strings.Join(labels, ", "))
 		return defs, nil
@@ -207,8 +213,16 @@ func (p *linePrompter) ready() error {
 func (p *linePrompter) options(q string, opts []string) {
 	p.printf("%s\n", q)
 	for i, opt := range opts {
-		p.printf("  %d) %s\n", i+1, opt)
+		p.printf("  %d) %s\n", i+1, inParens(opt))
 	}
+}
+
+func inParens(opt string) string {
+	label, detail, found := strings.Cut(opt, DetailSep)
+	if !found {
+		return label
+	}
+	return fmt.Sprintf("%s (%s)", label, detail)
 }
 
 func (p *linePrompter) ask(prompt string) (string, error) {
@@ -231,13 +245,16 @@ func pick(answer string, opts []string) (int, bool) {
 	if n, err := strconv.Atoi(answer); err == nil {
 		return n - 1, n >= 1 && n <= len(opts)
 	}
-	at := slices.IndexFunc(opts, func(opt string) bool { return strings.EqualFold(opt, answer) })
+	at := slices.IndexFunc(opts, func(opt string) bool {
+		label, _, _ := strings.Cut(opt, DetailSep)
+		return strings.EqualFold(label, answer) || strings.EqualFold(inParens(opt), answer)
+	})
 	return at, at >= 0
 }
 
 func pickAll(answer string, opts []string) ([]int, bool) {
 	var picked []int
-	for _, part := range strings.Split(answer, ",") {
+	for part := range strings.SplitSeq(answer, ",") {
 		at, ok := pick(strings.TrimSpace(part), opts)
 		if !ok {
 			return nil, false

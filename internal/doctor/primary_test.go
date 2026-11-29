@@ -38,9 +38,9 @@ func probePrimary(t *testing.T, prepare func(home string)) *primaryProbe {
 	return p
 }
 
-func label(labels []string, tool string) string {
+func label(labels []string, agent string) string {
 	for _, l := range labels {
-		if strings.HasPrefix(l, tool+" (") {
+		if strings.HasPrefix(l, agent+doctor.DetailSep) {
 			return l
 		}
 	}
@@ -56,14 +56,20 @@ func TestPrimaryDefaultCountsOwnItems(t *testing.T) {
 		p := probePrimary(t, func(home string) {
 			write(t, filepath.Join(home, "notes", "gemini.md"), rules.String())
 		})
-		if got := p.labels[p.def]; !strings.HasPrefix(got, "gemini-cli (") {
+		if got := p.labels[p.def]; !strings.HasPrefix(got, "Gemini CLI"+doctor.DetailSep) {
 			t.Errorf("default %q in %v", got, p.labels)
 		}
-		if got := label(p.labels, "antigravity"); got != "antigravity (0 items)" {
-			t.Errorf("antigravity label %q", got)
+		if got := label(p.labels, "Antigravity"); got != "Antigravity"+doctor.DetailSep+"0 items" {
+			t.Errorf("Antigravity label %q", got)
 		}
-		if got := label(p.labels, "gemini-cli"); !strings.HasPrefix(got, "gemini-cli (9 items") {
-			t.Errorf("gemini-cli label %q", got)
+		if got := label(p.labels, "Gemini CLI"); got != "Gemini CLI"+doctor.DetailSep+"9 items" {
+			t.Errorf("Gemini CLI label %q", got)
+		}
+	})
+	t.Run("one item is singular", func(t *testing.T) {
+		p := probePrimary(t, func(string) {})
+		if got := label(p.labels, "Gemini CLI"); got != "Gemini CLI"+doctor.DetailSep+"1 item" {
+			t.Errorf("Gemini CLI label %q in %q", got, p.labels)
 		}
 	})
 	t.Run("ties follow the tool order", func(t *testing.T) {
@@ -79,7 +85,7 @@ func TestPrimaryDefaultCountsOwnItems(t *testing.T) {
 				}
 			}
 		})
-		if got := p.labels[p.def]; got != "claude-code (0 items)" {
+		if got := p.labels[p.def]; got != "Claude Code"+doctor.DetailSep+"0 items" {
 			t.Errorf("default %q in %v", got, p.labels)
 		}
 	})

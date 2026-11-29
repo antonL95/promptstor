@@ -2,87 +2,88 @@ package cli
 
 import (
 	"errors"
+	"io"
 	"strings"
 	"testing"
 
+	"github.com/antonL95/promptstor/internal/doctor"
 	"github.com/antonL95/promptstor/internal/testenv"
+	"github.com/antonL95/promptstor/internal/tui"
 )
 
-type recordingTerminal struct {
-	raws     int
-	restores int
-}
+type quietTerminal struct{}
 
-func (t *recordingTerminal) MakeRaw() (func() error, error) {
-	t.raws++
-	return func() error {
-		t.restores++
-		return nil
-	}, nil
-}
+func (quietTerminal) Size() (int, int, error) { return 80, 24, nil }
 
-func (t *recordingTerminal) Size() (int, int, error) { return 80, 24, nil }
+func (quietTerminal) DiscardInput() error { return nil }
 
-func (t *recordingTerminal) DiscardInput() error { return nil }
-
-func terminalDeps(t *testing.T, keys string) (Deps, *recordingTerminal) {
+func terminalDeps(t *testing.T, keys string) Deps {
 	t.Helper()
 	d := firstRunHome(t)
-	term := &recordingTerminal{}
 	d.Stdin = strings.NewReader(keys)
 	d.TTY = true
 	d.OutTTY = true
-	d.Term = term
-	return d, term
+	d.Term = quietTerminal{}
+	return d
 }
 
-func TestDoctorUsesLinePrompterWhenStdoutIsPiped(t *testing.T) {
-	d, term := terminalDeps(t, "")
-	d.OutTTY = false
+func usesTui(d Deps, opt doctor.Options) bool {
+	_, ok := d.prompter(d.Stdin, io.Discard, opt).(*tui.Prompter)
+	return ok
+}
 
-	out, err := run(t, d, "doctor", "--dry-run")
+func termIs(value string) func(*Deps) {
+	return func(d *Deps) {
+		d.Env.Getenv = func(name string) string {
+			if name == "TERM" {
+				return value
+			}
+			return ""
+		}
+	}
+}
 
-	if term.raws != 0 {
-		t.Errorf("raw mode entered %d times with piped stdout", term.raws)
-	}
-	if !strings.Contains(out, "  1) ") || !strings.Contains(out, "choose [") {
-		t.Errorf("no line prompt (%v):\n%s", err, out)
-	}
-	if strings.Contains(out, "\x1b") {
-		t.Errorf("escape sequences in piped output: %q", out)
+func TestInteractiveDoctorUsesTui(t *testing.T) {
+	for name, change := range map[string]func(*Deps){
+		"no TERM":  func(*Deps) {},
+		"an xterm": termIs("xterm-256color"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := terminalDeps(t, "")
+			change(&d)
+
+			if !usesTui(d, doctor.Options{}) {
+				t.Error("an interactive doctor does not use the tui")
+			}
+		})
 	}
 }
 
 func TestDoctorUsesLinePrompterOutsideAnInteractiveTerminal(t *testing.T) {
 	cases := map[string]struct {
 		change func(*Deps)
+		opt    doctor.Options
 		args   []string
 	}{
-		"piped stdin": {change: func(d *Deps) { d.TTY = false }},
-		"dumb terminal": {change: func(d *Deps) {
-			d.Env.Getenv = func(name string) string {
-				if name == "TERM" {
-					return "dumb"
-				}
-				return ""
-			}
-		}},
-		"no terminal": {change: func(d *Deps) { d.Term = nil }},
-		"yes":         {args: []string{"--yes"}},
-		"json":        {args: []string{"--json"}},
+		"piped stdin":   {change: func(d *Deps) { d.TTY = false }},
+		"piped stdout":  {change: func(d *Deps) { d.OutTTY = false }},
+		"dumb terminal": {change: termIs("dumb")},
+		"no terminal":   {change: func(d *Deps) { d.Term = nil }},
+		"yes":           {opt: doctor.Options{Yes: true}, args: []string{"--yes"}},
+		"json":          {opt: doctor.Options{JSON: true}, args: []string{"--json"}},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			d, term := terminalDeps(t, "")
+			d := terminalDeps(t, "")
 			if tc.change != nil {
 				tc.change(&d)
 			}
 
+			if usesTui(d, tc.opt) {
+				t.Fatal("the tui was chosen, it would wait forever at end of input")
+			}
 			out, _ := run(t, d, append([]string{"doctor", "--dry-run"}, tc.args...)...)
 
-			if term.raws != 0 {
-				t.Errorf("raw mode entered %d times:\n%s", term.raws, out)
-			}
 			if strings.Contains(out, "\x1b") {
 				t.Errorf("escape sequences in output: %q", out)
 			}
@@ -90,10 +91,21 @@ func TestDoctorUsesLinePrompterOutsideAnInteractiveTerminal(t *testing.T) {
 	}
 }
 
+func TestDoctorUsesLinePrompterWhenStdoutIsPiped(t *testing.T) {
+	d := terminalDeps(t, "")
+	d.OutTTY = false
+
+	out, err := run(t, d, "doctor", "--dry-run")
+
+	if !strings.Contains(out, "  1) ") || !strings.Contains(out, "choose [") {
+		t.Errorf("no line prompt (%v):\n%s", err, out)
+	}
+}
+
 func TestDoctorCtrlCExits130AndWritesNothing(t *testing.T) {
 	for name, keys := range map[string]string{"ctrl c": "\x03", "esc": "\x1b"} {
 		t.Run(name, func(t *testing.T) {
-			d, term := terminalDeps(t, keys)
+			d := terminalDeps(t, keys)
 			var stderr strings.Builder
 			d.Stderr = &stderr
 			before := testenv.TreeHash(t, d.Env.Home)
@@ -103,9 +115,6 @@ func TestDoctorCtrlCExits130AndWritesNothing(t *testing.T) {
 			var code ExitCode
 			if !errors.As(err, &code) || code != 130 {
 				t.Fatalf("error %v, want exit 130\n%s", err, out)
-			}
-			if term.raws != 1 || term.restores != 1 {
-				t.Errorf("raw %d, restored %d, want 1 and 1", term.raws, term.restores)
 			}
 			if !strings.Contains(out, "cancelled") || stderr.Len() != 0 {
 				t.Errorf("output:\n%s\nstderr: %s", out, stderr.String())

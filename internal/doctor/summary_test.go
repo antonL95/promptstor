@@ -44,6 +44,9 @@ func (p *summaryPrompter) Select(q string, opts []string, def int) (int, error) 
 	if len(p.replies) > 0 {
 		reply, p.replies = p.replies[0], p.replies[1:]
 	}
+	if reply == pressCtrlC {
+		return 0, ErrCancelled
+	}
 	at := slices.IndexFunc(opts, func(opt string) bool { return strings.HasPrefix(opt, reply) })
 	if at < 0 {
 		return 0, fmt.Errorf("summary has no option %q in %v", reply, opts)
@@ -303,22 +306,28 @@ func TestReviewDiffShowsTheLosingFileBytes(t *testing.T) {
 	}
 }
 
+const pressCtrlC = "ctrl c"
+
+type cancelsList struct{ *summaryPrompter }
+
+func (cancelsList) MultiSelect(string, []string, []int) ([]int, error) { return nil, ErrCancelled }
+
+type cancelsReview struct{ *summaryPrompter }
+
+func (cancelsReview) Pick(string, []PickRow) ([]int, error) { return nil, ErrCancelled }
+
 func TestCancelWritesNothing(t *testing.T) {
 	for name, p := range map[string]func() Prompter{
-		"cancel": func() Prompter { return &summaryPrompter{replies: []string{"Cancel"}} },
-		"ctrl c at the summary": func() Prompter {
-			return TermPrompter(&chunks{parts: []string{keyEnterTyped, "\x03"}}, io.Discard, &flushTerminal{})
-		},
-		"cancel after change": func() Prompter { return &summaryPrompter{replies: []string{"Change what is shared", "Cancel"}} },
-		"cancel after review": func() Prompter { return &summaryPrompter{replies: []string{"Review", "Cancel"}} },
+		"cancel":                func() Prompter { return &summaryPrompter{replies: []string{"Cancel"}} },
+		"ctrl c at the summary": func() Prompter { return &summaryPrompter{replies: []string{pressCtrlC}} },
+		"cancel after change":   func() Prompter { return &summaryPrompter{replies: []string{"Change what is shared", "Cancel"}} },
+		"cancel after review":   func() Prompter { return &summaryPrompter{replies: []string{"Review", "Cancel"}} },
 		"ctrl c in a change list": func() Prompter {
-			return TermPrompter(&chunks{parts: []string{keyEnterTyped, "\x1b[B" + keyEnterTyped, "\x03"}}, io.Discard, &flushTerminal{})
+			return cancelsList{&summaryPrompter{replies: []string{"Change what is shared"}}}
 		},
-		"ctrl c in review": func() Prompter {
-			return TermPrompter(&chunks{parts: []string{keyEnterTyped, "\x1b[B\x1b[B" + keyEnterTyped, "\x03"}}, io.Discard, &flushTerminal{})
-		},
+		"ctrl c in review": func() Prompter { return cancelsReview{&summaryPrompter{replies: []string{"Review"}}} },
 		"ctrl c after a rebuild": func() Prompter {
-			return TermPrompter(&chunks{parts: []string{keyEnterTyped, "\x1b[B\x1b[B" + keyEnterTyped, "\x1b[C" + keyEnterTyped, "\x03"}}, io.Discard, &flushTerminal{})
+			return &summaryPrompter{replies: []string{"Review", pressCtrlC}, picks: map[string]string{"Testing": "Claude Code"}}
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -343,45 +352,41 @@ func TestCancelWritesNothing(t *testing.T) {
 	}
 }
 
-const keyEnterTyped = "\r"
-
-type chunks struct{ parts []string }
-
-func (c *chunks) Read(b []byte) (int, error) {
-	if len(c.parts) == 0 {
-		return 0, io.EOF
-	}
-	n := copy(b, c.parts[0])
-	c.parts = c.parts[1:]
-	return n, nil
+type typedAhead struct {
+	*summaryPrompter
+	queued   []string
+	discards int
 }
 
-type flushTerminal struct{ discards int }
-
-func (t *flushTerminal) MakeRaw() (func() error, error) { return func() error { return nil }, nil }
-
-func (t *flushTerminal) Size() (int, int, error) { return 100, 40, nil }
-
-func (t *flushTerminal) DiscardInput() error {
-	t.discards++
+func (p *typedAhead) DiscardInput() error {
+	p.discards++
+	p.queued = nil
 	return nil
+}
+
+func (p *typedAhead) Select(q string, opts []string, def int) (int, error) {
+	if q == questionPrimary {
+		return def, nil
+	}
+	if len(p.queued) > 0 {
+		p.replies, p.queued = p.queued, nil
+	}
+	return p.summaryPrompter.Select(q, opts, def)
 }
 
 func TestStrayEnterTypedDuringImportDoesNotApply(t *testing.T) {
 	env := fiveAgentHome(t)
 	before := testenv.TreeHash(t, env.Home)
-	term := &flushTerminal{}
-	down := "\x1b[B"
-	in := &chunks{parts: []string{keyEnterTyped + keyEnterTyped + keyEnterTyped, down + down + keyEnterTyped}}
+	p := &typedAhead{summaryPrompter: &summaryPrompter{replies: []string{"Cancel"}}, queued: []string{"Apply"}}
 	var out bytes.Buffer
 
-	_, err := Run(replaceEngine(env), TermPrompter(in, &out, term), &out, Options{})
+	_, err := Run(replaceEngine(env), p, &out, Options{})
 
 	if !errors.Is(err, ErrCancelled) {
 		t.Fatalf("error %v, want the summary to wait and then cancel\n%s", err, out.String())
 	}
-	if term.discards == 0 {
-		t.Error("the terminal input queue was not flushed before the summary")
+	if p.discards == 0 {
+		t.Error("the typed ahead input was not discarded before the summary")
 	}
 	if testenv.TreeHash(t, env.Home) != before {
 		t.Error("a typed ahead Enter applied the first run")

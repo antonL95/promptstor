@@ -8,7 +8,10 @@ import (
 	"github.com/antonL95/promptstor/internal/library"
 )
 
-const TickHint = ": Space to tick, Enter when done"
+const (
+	TickHint  = ": Space to tick, Enter when done"
+	pickLabel = 24
+)
 
 type changeList struct {
 	title string

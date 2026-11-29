@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	questionPrimary   = "Which one do you use most? Its version wins when tools disagree."
+	questionPrimary   = "Which one do you use most?\nIts version wins when tools disagree."
 	noToolsDetected   = "No supported agent was found on this machine. Nothing to do.\n"
 	errUnknownPrimary = "primary tool %q is not installed"
 	errUnknownTool    = "tool %q is not installed"
@@ -87,7 +87,7 @@ func (d *doctor) choosePrimary(installed []string, counts map[string]int) (strin
 	}
 	labels := make([]string, len(installed))
 	for i, tool := range installed {
-		labels[i] = fmt.Sprintf("%s (%d items)", tool, counts[tool])
+		labels[i] = agentName(tool) + DetailSep + counted(counts[tool], "item")
 	}
 	at, err := d.p.Select(questionPrimary, labels, def)
 	if err != nil {

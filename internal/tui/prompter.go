@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 
 	"charm.land/bubbles/v2/key"
@@ -23,6 +24,12 @@ const (
 	detailLines     = 10
 	minAnswer       = 20
 	multiMarks      = 6
+)
+
+const (
+	ansiWhite       = 7
+	ansiBrightBlack = 8
+	lastANSIColour  = 15
 )
 
 type Prompter struct {
@@ -45,14 +52,28 @@ func New(in io.Reader, out io.Writer, term doctor.Terminal, getenv func(string) 
 			environ = append(environ, name+"="+value)
 		}
 	}
+	dark, known := darkFromColorFGBG(getenv("COLORFGBG"))
 	return &Prompter{
 		in:      in,
 		out:     out,
 		term:    term,
 		environ: environ,
 		profile: limitProfile(colorprofile.Detect(out, environ), getenv),
-		dark:    true,
+		dark:    dark || !known,
+		asked:   known,
 	}
+}
+
+func darkFromColorFGBG(value string) (dark, known bool) {
+	fields := strings.Split(value, ";")
+	if len(fields) < 2 {
+		return false, false
+	}
+	background, err := strconv.Atoi(fields[len(fields)-1])
+	if err != nil || background < 0 || background > lastANSIColour {
+		return false, false
+	}
+	return background < ansiWhite || background == ansiBrightBlack, true
 }
 
 func limitProfile(detected colorprofile.Profile, getenv func(string) string) colorprofile.Profile {
@@ -260,13 +281,18 @@ func (p *Prompter) screen(group *huh.Group, theme huh.Theme, keys *huh.KeyMap) *
 func (p *Prompter) run(q string, s *screen) error {
 	p.detectBackground()
 	cols, rows := p.size()
-	_, err := tea.NewProgram(s,
+	program := tea.NewProgram(s,
 		tea.WithInput(p.in),
 		tea.WithOutput(p.out),
 		tea.WithEnvironment(p.environ),
 		tea.WithColorProfile(max(p.profile, colorprofile.ASCII)),
 		tea.WithWindowSize(cols, rows),
-	).Run()
+	)
+	hungUp := quitOnHangup(program.Quit)
+	_, err := program.Run()
+	if hungUp() {
+		return doctor.ErrCancelled
+	}
 	switch {
 	case s.form.State == huh.StateAborted || errors.Is(err, tea.ErrInterrupted):
 		p.print(p.styles().gray.Render("cancelled") + "\n")

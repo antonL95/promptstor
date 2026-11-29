@@ -5,9 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"os/signal"
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -36,8 +40,6 @@ type fakeTerm struct {
 	discarded int
 	err       error
 }
-
-func (f *fakeTerm) MakeRaw() (func() error, error) { return func() error { return nil }, nil }
 
 func (f *fakeTerm) Size() (int, int, error) { return 80, 24, nil }
 
@@ -246,6 +248,109 @@ func TestConfirmEnterTakesTheStagedAnswer(t *testing.T) {
 			got, err := p.Confirm("Sure?", c.def)
 			if err != nil || got != c.want {
 				t.Fatalf("Confirm = %v, %v; want %v", got, err, c.want)
+			}
+		})
+	}
+}
+
+func TestAnswerAndEnterTypedAheadAnswerExactlyOnePrompt(t *testing.T) {
+	in, typing, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = typing.Close()
+		_ = in.Close()
+	})
+	p := New(in, io.Discard, &fakeTerm{}, env(map[string]string{"NO_COLOR": "1"}))
+	press := func(keys string) {
+		if _, err := typing.WriteString(keys); err != nil {
+			t.Error(err)
+		}
+	}
+
+	press("y\r\r")
+	first, err := p.Confirm("Move one?", false)
+	if err != nil || !first {
+		t.Fatalf("first Confirm = %v, %v", first, err)
+	}
+	cancelled := make(chan struct{})
+	time.AfterFunc(3*keyPause, func() {
+		defer close(cancelled)
+		press(ctrlC)
+	})
+	defer func() { <-cancelled }()
+	second, err := p.Confirm("Move two?", true)
+
+	if !errors.Is(err, doctor.ErrCancelled) {
+		t.Fatalf("the extra Enter answered the second prompt: %v, %v", second, err)
+	}
+}
+
+type signalled struct {
+	reading chan struct{}
+	once    sync.Once
+	done    chan struct{}
+}
+
+func (r *signalled) Read([]byte) (int, error) {
+	r.once.Do(func() { close(r.reading) })
+	<-r.done
+	return 0, io.EOF
+}
+
+func TestHangupDuringAPromptCancels(t *testing.T) {
+	if signal.Ignored(syscall.SIGHUP) {
+		t.Skip("SIGHUP is ignored here")
+	}
+	in := &signalled{reading: make(chan struct{}), done: make(chan struct{})}
+	t.Cleanup(func() { close(in.done) })
+	p := New(in, io.Discard, &fakeTerm{}, env(nil))
+	answered := make(chan error, 1)
+
+	go func() {
+		_, err := p.Confirm("Write?", true)
+		answered <- err
+	}()
+	<-in.reading
+	self, err := os.FindProcess(os.Getpid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := self.Signal(syscall.SIGHUP); err != nil {
+		t.Fatal(err)
+	}
+
+	select {
+	case err := <-answered:
+		if !errors.Is(err, doctor.ErrCancelled) {
+			t.Fatalf("err = %v; want ErrCancelled", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the prompt did not end on SIGHUP")
+	}
+}
+
+func TestBackgroundIsTakenFromTheEnvironment(t *testing.T) {
+	cases := []struct {
+		colorFGBG string
+		known     bool
+		dark      bool
+	}{
+		{"15;0", true, true},
+		{"0;15", true, false},
+		{"0;default;7", true, false},
+		{"7;8", true, true},
+		{"", false, true},
+		{"15;default", false, true},
+		{"0;16", false, true},
+		{"nonsense", false, true},
+	}
+	for _, c := range cases {
+		t.Run(c.colorFGBG, func(t *testing.T) {
+			p := New(strings.NewReader(""), io.Discard, &fakeTerm{}, env(map[string]string{"COLORFGBG": c.colorFGBG}))
+			if p.asked != c.known || p.dark != c.dark {
+				t.Errorf("known %v, dark %v; want %v, %v", p.asked, p.dark, c.known, c.dark)
 			}
 		})
 	}
