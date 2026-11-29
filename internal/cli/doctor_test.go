@@ -66,6 +66,7 @@ func TestFirstRunJSON(t *testing.T) {
 		Unsupported []map[string]any `json:"unsupported"`
 		Summary     map[string]any   `json:"summary"`
 		Denies      []map[string]any `json:"denies"`
+		Snapshot    string           `json:"snapshot"`
 	}
 	decoder := json.NewDecoder(strings.NewReader(out))
 	decoder.DisallowUnknownFields()
@@ -80,6 +81,9 @@ func TestFirstRunJSON(t *testing.T) {
 	}
 	if len(doc.Planned) == 0 {
 		t.Errorf("no planned files:\n%s", out)
+	}
+	if doc.Snapshot != "" {
+		t.Errorf("a dry run reports snapshot %q", doc.Snapshot)
 	}
 	for _, prompt := range []string{"Which one do you use most", "(--yes)", "dry run"} {
 		if strings.Contains(out, prompt) {

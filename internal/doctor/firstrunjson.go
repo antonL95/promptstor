@@ -25,6 +25,7 @@ type firstRunJSON struct {
 	Unsupported []unsupportedJSON `json:"unsupported"`
 	Summary     summaryJSON       `json:"summary"`
 	Denies      []denyJSON        `json:"denies"`
+	Snapshot    string            `json:"snapshot"`
 }
 
 type summaryJSON struct {
@@ -81,10 +82,10 @@ func (d *doctor) firstRunJSON() (int, error) {
 	}
 	data, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
-		return 2, fmt.Errorf("encode doctor report: %w", err)
+		return 2, s.undoable(fmt.Errorf("encode doctor report: %w", err))
 	}
 	if _, err := out.Write(append(data, '\n')); err != nil {
-		return 2, fmt.Errorf("write doctor report: %w", err)
+		return 2, s.undoable(fmt.Errorf("write doctor report: %w", err))
 	}
 	return code, nil
 }
@@ -98,6 +99,7 @@ func (s *firstRunState) document() firstRunJSON {
 		Unsupported: []unsupportedJSON{},
 		Summary:     summaryJSON{Shared: map[string]int{}, Kept: map[string]int{}},
 		Denies:      []denyJSON{},
+		Snapshot:    s.snapshot,
 	}
 	for _, t := range s.found {
 		doc.Tools = append(doc.Tools, toolJSON{Tool: t.a.ID(), Installed: t.installed, Paths: append([]string{}, t.paths...)})
@@ -119,9 +121,6 @@ func (s *firstRunState) document() firstRunJSON {
 func (d *doctor) summaryDocument(c *firstRunChoices) (summaryJSON, []denyJSON) {
 	n := countSummary(c)
 	summary := summaryJSON{Shared: countsOf(n.shared), Kept: countsOf(n.kept), Different: n.different.total(), LeftAlone: c.leftAlone}
-	if len(c.tools) < 2 {
-		summary.Different = 0
-	}
 	denies := []denyJSON{}
 	for _, ch := range c.items {
 		if !sharedDeny(ch) || !ch.cand.kept() || !ch.cand.stored {

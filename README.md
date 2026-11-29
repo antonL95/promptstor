@@ -90,7 +90,7 @@ An agent that did not receive everything is named with what it got. Anything tha
 - `--project <dir>` includes a repository.
 - `--yes` takes the agent with the most items as primary, prints the summary and applies it. Without a terminal, doctor needs `--yes`.
 - `--details` also prints the table of detected tools, how the tools differ and every file written. Together with `--dry-run` it prints a preview of every change.
-- `--json` together with `--yes` or `--dry-run` prints one JSON document with the tools, the differences, the planned and blocked files and the unsupported items. `summary` holds the counts of `shared` and `kept` items by kind, plus `different` and `left_alone`. `denies` lists each shared deny with `acknowledged`, the agents it is acknowledged for.
+- `--json` together with `--yes` or `--dry-run` prints one JSON document with the tools, the differences, the planned and blocked files and the unsupported items. `summary` holds the counts of `shared` and `kept` items by kind, plus `different` and `left_alone`. `denies` lists each shared deny with `acknowledged`, the agents it is acknowledged for. `snapshot` is the id to pass to `promptstor restore` to undo the run (empty on a dry run).
 
 ### Rules files that are managed elsewhere
 

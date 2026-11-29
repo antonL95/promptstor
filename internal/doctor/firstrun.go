@@ -61,12 +61,28 @@ func (d *doctor) firstRun(s *firstRunState) (int, error) {
 		d.w.printf(noteDryRun)
 		return 0, nil
 	}
-	for _, step := range []func(*firstRunState) error{d.snapshot, d.writeLibrary} {
-		if err := step(s); err != nil {
-			return 0, err
-		}
+	if err := d.snapshot(s); err != nil {
+		return 0, err
+	}
+	code, err := d.writeAndSync(s)
+	if err == nil {
+		err = d.w.done()
+	}
+	return code, s.undoable(err)
+}
+
+func (d *doctor) writeAndSync(s *firstRunState) (int, error) {
+	if err := d.writeLibrary(s); err != nil {
+		return 0, err
 	}
 	return d.planAndApply(s, s.configure())
+}
+
+func (s *firstRunState) undoable(err error) error {
+	if err == nil || s.snapshot == "" {
+		return err
+	}
+	return fmt.Errorf("%w; undo what was written with: promptstor restore %s", err, s.snapshot)
 }
 
 func foundLine(installed []string) string {
