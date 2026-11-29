@@ -82,7 +82,7 @@ func TestStopRestoresOnceAndRaisesNothing(t *testing.T) {
 	if !errors.Is(err, log.restoreErr) {
 		t.Errorf("stop returned %v", err)
 	}
-	if want := []string{"detach", "restore"}; !slices.Equal(log.seen(), want) {
+	if want := []string{"restore", "detach"}; !slices.Equal(log.seen(), want) {
 		t.Errorf("events %v, want %v", log.seen(), want)
 	}
 }
@@ -104,6 +104,9 @@ func TestSignalArrivingAsThePromptEndsIsNotSwallowed(t *testing.T) {
 		events := log.seen()
 		if restores := slices.Index(events, "restore"); restores < 0 || slices.Contains(events[restores+1:], "restore") {
 			t.Fatalf("restore not called exactly once: %v", events)
+		}
+		if slices.Index(events, "restore") > slices.Index(events, "detach") {
+			t.Fatalf("detached before the terminal was restored: %v", events)
 		}
 	}
 }

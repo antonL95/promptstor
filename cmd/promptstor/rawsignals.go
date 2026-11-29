@@ -46,9 +46,10 @@ func restoreOnSignal(signals <-chan os.Signal, detach func(), restore func() err
 		}
 	}()
 	return sync.OnceValue(func() error {
+		err := restoreOnce()
 		detach()
 		close(done)
 		<-finished
-		return restoreOnce()
+		return err
 	})
 }
