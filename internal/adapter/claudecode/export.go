@@ -113,7 +113,7 @@ func (ex *exporter) sideFile(rules []library.Item) {
 		return
 	}
 	content := managed.WithNotice(mdrules.Render(rules))
-	ex.add(plan.Unit{Path: path, Kind: manifest.UnitFile, Content: content, Mode: fileMode, Items: idsOf(rules)})
+	ex.add(plan.Unit{Path: path, Kind: manifest.UnitFile, Content: content, Mode: fileMode, Items: idsOf(rules), StandsIn: ex.l.instructions})
 }
 
 func idsOf(items []library.Item) []library.ID {

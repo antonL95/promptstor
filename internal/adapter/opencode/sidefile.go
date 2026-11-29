@@ -29,7 +29,8 @@ func (ex *exporter) sideFile(rules []library.Item, ids []library.ID, content []b
 		ex.reportAll(rules, adapter.AddLine(entry, instructionsKey+" in "+adapter.HomePath(ex.t.Env, local)))
 		return
 	}
-	units := []plan.Unit{{Path: path, Kind: manifest.UnitFile, Content: managed.WithNotice(content), Items: ids}}
+	standsIn := ex.l.at(instructionsName)
+	units := []plan.Unit{{Path: path, Kind: manifest.UnitFile, Content: managed.WithNotice(content), Items: ids, StandsIn: standsIn}}
 	if !listed {
 		key, err := adapter.ElementKey(instructionsPointer, "", entry)
 		if err != nil {
@@ -41,7 +42,7 @@ func (ex *exporter) sideFile(rules []library.Item, ids []library.ID, content []b
 			ex.reportAll(rules, err.Error())
 			return
 		}
-		units = append(units, plan.Unit{Path: local, Kind: manifest.UnitJSONElement, Key: key, Content: value, Items: ids})
+		units = append(units, plan.Unit{Path: local, Kind: manifest.UnitJSONElement, Key: key, Content: value, Items: ids, StandsIn: standsIn})
 	}
 	for _, u := range units {
 		ex.add(u)

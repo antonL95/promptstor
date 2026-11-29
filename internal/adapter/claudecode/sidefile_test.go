@@ -73,7 +73,7 @@ func TestSymlinkedRulesFileUsesSideFile(t *testing.T) {
 		t.Fatalf("units %s unsupported %+v", describe(tg, units), unsupported)
 	}
 	u := units[0]
-	if u.Path != sideFile(tg) || u.Kind != manifest.UnitFile || !reflect.DeepEqual(u.Items, []library.ID{"ps_always"}) {
+	if u.Path != sideFile(tg) || u.Kind != manifest.UnitFile || u.StandsIn != link || !reflect.DeepEqual(u.Items, []library.ID{"ps_always"}) {
 		t.Fatalf("unit %s", describe(tg, units))
 	}
 	applyUnits(t, tg, units)

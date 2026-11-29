@@ -23,7 +23,7 @@ func (ex *exporter) sideFile(rules []library.Item, content []byte, memory string
 		return
 	}
 	ids := idsOf(rules)
-	units := []plan.Unit{{Path: path, Kind: manifest.UnitFile, Content: managed.WithNotice(content), Items: ids}}
+	units := []plan.Unit{{Path: path, Kind: manifest.UnitFile, Content: managed.WithNotice(content), Items: ids, StandsIn: memory}}
 	for _, name := range names {
 		key, err := adapter.ElementKey(contextPointer, "", name)
 		if err != nil {
@@ -35,7 +35,7 @@ func (ex *exporter) sideFile(rules []library.Item, content []byte, memory string
 			ex.reportAll(rules, err.Error())
 			return
 		}
-		units = append(units, plan.Unit{Path: ex.l.settings, Kind: manifest.UnitJSONElement, Key: key, Content: value, Items: ids})
+		units = append(units, plan.Unit{Path: ex.l.settings, Kind: manifest.UnitJSONElement, Key: key, Content: value, Items: ids, StandsIn: memory})
 	}
 	for _, u := range units {
 		ex.add(u)

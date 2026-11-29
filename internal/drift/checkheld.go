@@ -18,10 +18,11 @@ type unitKey struct {
 }
 
 func (c checker) held(changes []plan.FileChange) ([]Finding, error) {
-	covered := map[unitKey]bool{}
+	covered, desired := map[unitKey]bool{}, map[unitKey]bool{}
 	for _, fc := range changes {
 		for _, u := range fc.Units {
 			covered[unitKey{u.Path, u.Kind, u.Key}] = true
+			desired[unitKey{u.Path, u.Kind, u.Key}] = true
 		}
 		for _, e := range slices.Concat(fc.Removed, fc.Retagged) {
 			covered[unitKey{e.Path, e.Unit, e.Key}] = true
@@ -32,12 +33,23 @@ func (c checker) held(changes []plan.FileChange) ([]Finding, error) {
 		roots[targetRoot(t)] = true
 	}
 	byPath := map[string][]manifest.Entry{}
+	var findings []Finding
 	for _, e := range c.manifest.Entries {
-		if roots[e.Root] && !e.Adopted && !covered[unitKey{e.Path, e.Unit, e.Key}] && !plan.External(c.e.Config.External, e.Path) {
+		if !roots[e.Root] || e.Adopted || desired[unitKey{e.Path, e.Unit, e.Key}] {
+			continue
+		}
+		left, err := c.leftBehind(e)
+		if err != nil {
+			return nil, err
+		}
+		if left != "" {
+			findings = append(findings, c.unitFinding(KindLeftBehind, e.Tool, e.Path, e.Key, e.Items, e.Secret, left))
+			continue
+		}
+		if !covered[unitKey{e.Path, e.Unit, e.Key}] && !plan.External(c.e.Config.External, e.Path) {
 			byPath[e.Path] = append(byPath[e.Path], e)
 		}
 	}
-	var findings []Finding
 	for _, path := range slices.Sorted(maps.Keys(byPath)) {
 		fc, readable, err := readHeld(path)
 		if err != nil {

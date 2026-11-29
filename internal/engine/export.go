@@ -59,6 +59,7 @@ func (e Engine) export(t adapter.Target, a adapter.Adapter, items []library.Item
 	if err != nil {
 		return exported{}, fmt.Errorf("export %s for %s scope: %w", x.tool, t.Scope, err)
 	}
+	units = x.withholdSideFiles(t, units, m)
 	for _, u := range unsupported {
 		x.report(e.acknowledge(u, x))
 	}

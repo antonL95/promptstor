@@ -95,6 +95,11 @@ func TestSymlinkedRulesFileUsesSideFile(t *testing.T) {
 	if got := unitKeys(tg, units); !slices.Equal(got, want) {
 		t.Fatalf("units %q", got)
 	}
+	for _, u := range units {
+		if u.StandsIn != link {
+			t.Errorf("unit %s stands in for %q", u.Key, u.StandsIn)
+		}
+	}
 	applyUnits(t, tg, units)
 	written, err := os.ReadFile(configDir(tg, "promptstor.md"))
 	if err != nil || !strings.Contains(string(written), "## Reviews\n\nText.\n") {

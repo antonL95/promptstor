@@ -15,6 +15,7 @@ type Unit struct {
 	Mode             fs.FileMode
 	Items            []library.ID
 	Secret           bool
+	StandsIn         string
 }
 
 type Op string

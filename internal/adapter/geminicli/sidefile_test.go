@@ -111,7 +111,7 @@ func TestSymlinkedRulesFileUsesSideFile(t *testing.T) {
 		t.Fatalf("units %q", got)
 	}
 	for _, u := range units {
-		if !reflect.DeepEqual(u.Items, []library.ID{"ps_always"}) {
+		if !reflect.DeepEqual(u.Items, []library.ID{"ps_always"}) || u.StandsIn != link {
 			t.Errorf("unit %s items %v", u.Key, u.Items)
 		}
 	}
