@@ -33,7 +33,7 @@ const (
 	keepSecret    = "Keep it anyway?"
 	promoteGrant  = "Promote runtime grant"
 	acknowledge   = "Acknowledge"
-	choosePrimary = "primary"
+	choosePrimary = "use most"
 )
 
 type answer struct{ question, reply string }
@@ -70,7 +70,7 @@ func (s *script) MultiSelect(q string, opts []string, defs []int) ([]int, error)
 		return defs, nil
 	}
 	var picked []int
-	for _, label := range strings.Split(reply, ",") {
+	for label := range strings.SplitSeq(reply, ",") {
 		at := slices.IndexFunc(opts, func(opt string) bool { return strings.HasPrefix(opt, label) })
 		if at < 0 {
 			return nil, fmt.Errorf("question %q has no option %q in %v", q, label, opts)
@@ -489,7 +489,7 @@ func TestFirstRunNeverDeletesAnOriginalTheAgentAlreadyLoads(t *testing.T) {
 func TestFirstRunTurnsOnGuardsAndMCPWithoutAsking(t *testing.T) {
 	env := fixtureHome(t)
 	_, s := firstRun(t, env)
-	if len(s.asked) != 2 || s.asked[0] != "Which tool is your primary? Its version wins when tools disagree." || !strings.HasPrefix(s.asked[1], applyChanges) {
+	if len(s.asked) != 2 || s.asked[0] != "Which one do you use most? Its version wins when tools disagree." || !strings.HasPrefix(s.asked[1], applyChanges) {
 		t.Errorf("questions asked: %v", s.asked)
 	}
 	cfg, _, err := config.Load(env.ConfigFile())

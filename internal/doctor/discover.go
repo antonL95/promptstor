@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	questionPrimary   = "Which tool is your primary? Its version wins when tools disagree."
+	questionPrimary   = "Which one do you use most? Its version wins when tools disagree."
 	noToolsDetected   = "No supported agent was found on this machine. Nothing to do.\n"
 	errUnknownPrimary = "primary tool %q is not installed"
 	errUnknownTool    = "tool %q is not installed"

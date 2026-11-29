@@ -63,7 +63,7 @@ func newDoctorCommand(d Deps) *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().BoolVar(&opt.DryRun, "dry-run", false, "ask and preview, but write nothing at all")
+	cmd.Flags().BoolVar(&opt.DryRun, "dry-run", false, "show what would change and write nothing; on the first run add --details for a preview")
 	cmd.Flags().BoolVar(&opt.Check, "check", false, "report drift without asking; exit 0 when clean, 1 on drift, 2 on error")
 	cmd.Flags().BoolVar(&opt.Notify, "notify", false, "send a notification with the check result")
 	cmd.Flags().BoolVar(&opt.Yes, "yes", false, "take the default answer to every question")

@@ -81,7 +81,7 @@ func TestFirstRunJSON(t *testing.T) {
 	if len(doc.Planned) == 0 {
 		t.Errorf("no planned files:\n%s", out)
 	}
-	for _, prompt := range []string{"Which tool is your primary", "(--yes)", "dry run"} {
+	for _, prompt := range []string{"Which one do you use most", "(--yes)", "dry run"} {
 		if strings.Contains(out, prompt) {
 			t.Errorf("JSON output holds %q:\n%s", prompt, out)
 		}
