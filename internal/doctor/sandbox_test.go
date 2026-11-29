@@ -220,7 +220,7 @@ func TestSharedDenyIsAcknowledgedForTheAgentsTheSummaryNames(t *testing.T) {
 	env := sandboxHome(t)
 	_, s := firstRun(t, env)
 	summary := s.asked[len(s.asked)-1]
-	for _, want := range []string{"Codex cannot enforce 1 deny.", "Gemini CLI enforces 1 deny only partly."} {
+	for _, want := range []string{"Codex: cannot enforce 1 deny.", "Gemini CLI: enforces 1 deny only partly."} {
 		if !strings.Contains(summary, want) {
 			t.Errorf("summary lacks %q:\n%s", want, summary)
 		}

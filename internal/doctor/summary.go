@@ -12,14 +12,16 @@ import (
 )
 
 const (
-	summaryTitle  = "Here is what PromptStor will do:"
-	optionApply   = "Apply"
-	optionChange  = "Change what is shared"
-	optionReview  = "Review the %d %s"
-	optionCancel  = "Cancel"
-	summaryColumn = 27
-	keptNamesMax  = 3
-	summaryAlso   = "  Also: edit guards on, PromptStor MCP server added to every agent.\n  Everything is backed up first. Undo with one command.\n"
+	summaryTitle     = "Here is what PromptStor will do:"
+	optionApply      = "Apply"
+	optionChange     = "Change what is shared"
+	optionReview     = "Review the %d %s"
+	optionCancel     = "Cancel"
+	summaryColumn    = 27
+	keptNamesMax     = 3
+	summaryNotesMax  = 6
+	summaryNoteWidth = fallbackCols - 3
+	summaryAlso      = "  Also: edit guards on, PromptStor MCP server added to every agent.\n  Everything is backed up first. Undo with one command.\n"
 )
 
 var groupLabels = map[Group]string{
@@ -177,61 +179,114 @@ func winnerPhrase(c *firstRunChoices) string {
 }
 
 func summaryNotes(c *firstRunChoices) []string {
-	var notes []string
-	notes = append(notes, agentNotes(c, func(ch *choice) []string { return ch.unsupported }, "%s cannot enforce %s", "%s cannot use %s")...)
-	notes = append(notes, agentNotes(c, func(ch *choice) []string { return ch.partly }, "%s enforces %s only partly", "%s takes %s only partly")...)
-	notes = append(notes, keptNotes(c)...)
-	if line := changedFiles(c); line != "" {
-		notes = append(notes, line)
+	var others []string
+	if n := len(c.notPulled); n > 0 {
+		names := c.notPulled[:min(n, keptNamesMax)]
+		if n > keptNamesMax {
+			names = append(slices.Clone(names), fmt.Sprintf("%d more", n-keptNamesMax))
+		}
+		others = append(others, noteLines("Not pulled into the library: "+joinNames(names)+".")...)
 	}
-	return notes
+	if line := changedFiles(c); line != "" {
+		others = append(others, noteLines(line)...)
+	}
+	var agents [][]string
+	total := 0
+	for _, note := range agentNotes(c) {
+		agents = append(agents, noteLines(note))
+		total += len(agents[len(agents)-1])
+	}
+	budget := summaryNotesMax - len(others)
+	if total <= budget {
+		return slices.Concat(slices.Concat(agents...), others)
+	}
+	var shown []string
+	n := 0
+	for _, lines := range agents {
+		if len(shown)+len(lines) > budget-1 {
+			break
+		}
+		shown = append(shown, lines...)
+		n++
+	}
+	shown = append(shown, fmt.Sprintf("and %d more, see promptstor status", len(agents)-n))
+	return slices.Concat(shown, others)
 }
 
-func agentNotes(c *firstRunChoices, tools func(*choice) []string, denyFormat, otherFormat string) []string {
-	byTool := map[string]*kindCount{}
-	for _, ch := range c.items {
-		if !ch.shared() {
-			continue
+func noteLines(note string) []string {
+	lines := wrap(note, summaryNoteWidth)
+	for at := 1; at < len(lines); at++ {
+		lines[at] = "  " + lines[at]
+	}
+	return lines
+}
+
+type agentFacts struct {
+	unsupported, partly kindCount
+	kept                []string
+}
+
+func agentNotes(c *firstRunChoices) []string {
+	byTool := map[string]*agentFacts{}
+	facts := func(tool string) *agentFacts {
+		if byTool[tool] == nil {
+			byTool[tool] = &agentFacts{}
 		}
-		for _, tool := range tools(ch) {
-			if byTool[tool] == nil {
-				byTool[tool] = &kindCount{}
+		return byTool[tool]
+	}
+	for _, ch := range c.items {
+		if ch.shared() {
+			for _, tool := range ch.unsupported {
+				facts(tool).unsupported.add(itemLabel(ch))
 			}
-			byTool[tool].add(itemLabel(ch))
+			for _, tool := range ch.partly {
+				facts(tool).partly.add(itemLabel(ch))
+			}
+		}
+		for tool, reason := range ch.kept {
+			if reason != keptLinked {
+				facts(tool).kept = append(facts(tool).kept, ch.cand.it.Name)
+			}
 		}
 	}
 	var notes []string
 	for _, tool := range slices.Sorted(maps.Keys(byTool)) {
-		k := byTool[tool]
-		if n := k.counts["deny"]; n > 0 {
-			notes = append(notes, fmt.Sprintf(denyFormat, agentName(tool), counted(n, "deny"))+".")
-			delete(k.counts, "deny")
-			k.kinds = slices.DeleteFunc(k.kinds, func(label string) bool { return label == "deny" })
+		f := byTool[tool]
+		parts := slices.Concat(
+			kindFacts(&f.unsupported, "cannot enforce %s", "cannot use %s"),
+			kindFacts(&f.partly, "enforces %s only partly", "takes %s only partly"),
+		)
+		if len(f.kept) > 0 {
+			kept := slices.Compact(slices.Sorted(slices.Values(f.kept)))
+			what := "copy of " + counted(len(kept), "item")
+			if len(kept) <= keptNamesMax {
+				what = joinNames(kept)
+			}
+			parts = append(parts, "keeps its own "+what)
 		}
-		if k.total() > 0 {
-			notes = append(notes, fmt.Sprintf(otherFormat, agentName(tool), k.String())+".")
-		}
+		notes = append(notes, agentName(tool)+": "+strings.Join(parts, ", ")+".")
 	}
 	return notes
 }
 
-func keptNotes(c *firstRunChoices) []string {
-	names := map[string][]string{}
-	for _, ch := range c.items {
-		for tool := range ch.kept {
-			names[tool] = append(names[tool], ch.cand.it.Name)
+func kindFacts(k *kindCount, denyFormat, otherFormat string) []string {
+	var parts []string
+	if n := k.counts["deny"]; n > 0 {
+		parts = append(parts, fmt.Sprintf(denyFormat, counted(n, "deny")))
+	}
+	rest := kindCount{}
+	for _, label := range k.kinds {
+		if label == "deny" {
+			continue
+		}
+		for range k.counts[label] {
+			rest.add(label)
 		}
 	}
-	var notes []string
-	for _, tool := range slices.Sorted(maps.Keys(names)) {
-		kept := slices.Compact(slices.Sorted(slices.Values(names[tool])))
-		what := "copy of " + counted(len(kept), "item")
-		if len(kept) <= keptNamesMax {
-			what = joinNames(kept)
-		}
-		notes = append(notes, fmt.Sprintf("%s keeps its own %s.", agentName(tool), what))
+	if rest.total() > 0 {
+		parts = append(parts, fmt.Sprintf(otherFormat, rest.String()))
 	}
-	return notes
+	return parts
 }
 
 func joinNames(names []string) string {

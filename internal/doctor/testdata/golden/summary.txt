@@ -4,11 +4,10 @@ Here is what PromptStor will do:
   Keep with their agent      1 permission, 3 MCP servers, 1 hook
   Different between agents   1 item, Codex's version replaces the others
 
-  Codex cannot enforce 1 deny.
-  Antigravity enforces 2 denies only partly.
-  Gemini CLI enforces 1 deny only partly.
-  opencode enforces 1 deny only partly.
-  Codex keeps its own lint-check.
+  Antigravity: enforces 2 denies only partly.
+  Codex: cannot enforce 1 deny, keeps its own lint-check.
+  Gemini CLI: enforces 1 deny only partly.
+  opencode: enforces 1 deny only partly.
   5 rules moved into the managed section.
 
   Also: edit guards on, PromptStor MCP server added to every agent.

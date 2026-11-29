@@ -309,6 +309,17 @@ func TestCancelWritesNothing(t *testing.T) {
 		"ctrl c at the summary": func() Prompter {
 			return TermPrompter(&chunks{parts: []string{keyEnterTyped, "\x03"}}, io.Discard, &flushTerminal{})
 		},
+		"cancel after change": func() Prompter { return &summaryPrompter{replies: []string{"Change what is shared", "Cancel"}} },
+		"cancel after review": func() Prompter { return &summaryPrompter{replies: []string{"Review", "Cancel"}} },
+		"ctrl c in a change list": func() Prompter {
+			return TermPrompter(&chunks{parts: []string{keyEnterTyped, "\x1b[B" + keyEnterTyped, "\x03"}}, io.Discard, &flushTerminal{})
+		},
+		"ctrl c in review": func() Prompter {
+			return TermPrompter(&chunks{parts: []string{keyEnterTyped, "\x1b[B\x1b[B" + keyEnterTyped, "\x03"}}, io.Discard, &flushTerminal{})
+		},
+		"ctrl c after a rebuild": func() Prompter {
+			return TermPrompter(&chunks{parts: []string{keyEnterTyped, "\x1b[B\x1b[B" + keyEnterTyped, "\x1b[C" + keyEnterTyped, "\x03"}}, io.Discard, &flushTerminal{})
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			env := summaryHome(t)
@@ -440,7 +451,7 @@ func TestSummaryNamesAgentsThatCannotTakeAnItem(t *testing.T) {
 	_, s := settled(t, env, &summaryPrompter{}, adapter.ClaudeCode)
 	summary := renderSummary(s.choices)
 
-	for _, want := range []string{"Codex cannot enforce 1 deny", "Codex enforces 1 deny only partly"} {
+	for _, want := range []string{"Codex: cannot enforce 1 deny, enforces 1 deny only partly."} {
 		if !strings.Contains(summary, want) {
 			t.Errorf("summary lacks %q:\n%s", want, summary)
 		}
@@ -460,7 +471,7 @@ func TestSummaryShowsKeptCopies(t *testing.T) {
 	_, s := settled(t, env, &summaryPrompter{}, adapter.Codex)
 	summary := renderSummary(s.choices)
 
-	if !strings.Contains(summary, "Claude Code keeps its own Testing") {
+	if !strings.Contains(summary, "Claude Code: keeps its own Testing.") {
 		t.Errorf("summary hides the kept copy:\n%s", summary)
 	}
 	if strings.Contains(summary, "replaced") {

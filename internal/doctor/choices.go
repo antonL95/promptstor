@@ -42,17 +42,24 @@ type firstRunChoices struct {
 	items               []*choice
 	leftAlone           int
 	moved               int
+	notPulled           []string
 	guards, registerMCP bool
 }
 
 func (d *doctor) decide(s *firstRunState) (*firstRunChoices, error) {
 	s.cands = d.pull(s.scopes, ranked(s.selected, s.primary, s.counts), s.selected)
 	c := &firstRunChoices{primary: s.primary, tools: s.selected, guards: true, registerMCP: true}
+	notPulled, err := d.unstorable(s.cands)
+	if err != nil {
+		return nil, err
+	}
+	c.notPulled = notPulled
 	for _, cand := range keptCandidates(s.cands) {
 		ch := classify(s, cand)
 		s.override(ch)
 		c.items = append(c.items, ch)
 	}
+	shareOneVersion(c.items)
 	keepSiblingVersions(c.items)
 	a, err := d.collectFiles(s.cands, s.isExternal)
 	if err != nil {
@@ -151,6 +158,24 @@ func (ch *choice) setShared(share bool) {
 		}
 	}
 	ch.group = GroupKept
+}
+
+func versionName(ch *choice) string {
+	return string(ch.cand.it.Kind) + "\x00" + normalName(ch.cand.it.Name)
+}
+
+func shareOneVersion(items []*choice) {
+	shared := map[string]bool{}
+	for _, ch := range items {
+		if !perTool(ch.cand.it.Kind) || !ch.shared() {
+			continue
+		}
+		if shared[versionName(ch)] {
+			ch.setShared(false)
+			continue
+		}
+		shared[versionName(ch)] = true
+	}
 }
 
 func keepSiblingVersions(items []*choice) {

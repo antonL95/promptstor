@@ -22,7 +22,7 @@ func (d *doctor) acknowledgeImported(s *firstRunState) error {
 		}
 	}
 	for _, ch := range s.choices.items {
-		if !sharedDeny(ch) || !ch.cand.kept() || !ch.cand.stored {
+		if d.opt.JSON || !sharedDeny(ch) || !ch.cand.kept() || !ch.cand.stored {
 			continue
 		}
 		hash := library.ContentHash(ch.cand.it)

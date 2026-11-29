@@ -101,12 +101,31 @@ func (d *doctor) changeList(s *firstRunState, title string, items []*choice) err
 	if s.share == nil {
 		s.share = map[string]bool{}
 	}
+	picked = onePerName(items, picked)
 	for at, ch := range items {
 		if share := slices.Contains(picked, at); share != ch.shared() {
 			s.share[ch.key] = share
 		}
 	}
 	return nil
+}
+
+func onePerName(items []*choice, picked []int) []int {
+	chosen := map[string]int{}
+	for _, at := range picked {
+		ch := items[at]
+		if !perTool(ch.cand.it.Kind) {
+			continue
+		}
+		name := versionName(ch)
+		if before, found := chosen[name]; !found || (items[before].shared() && !ch.shared()) {
+			chosen[name] = at
+		}
+	}
+	return slices.DeleteFunc(slices.Clone(picked), func(at int) bool {
+		winner, found := chosen[versionName(items[at])]
+		return perTool(items[at].cand.it.Kind) && found && winner != at
+	})
 }
 
 func whereItGoes(ch *choice, c *firstRunChoices) string {

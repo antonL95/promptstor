@@ -1,6 +1,8 @@
 package doctor
 
 import (
+	"fmt"
+
 	"github.com/antonL95/promptstor/internal/adapter"
 	"github.com/antonL95/promptstor/internal/library"
 )
@@ -67,6 +69,29 @@ func (d *doctor) storeLibrary(cands []*candidate) error {
 		c.stored = true
 	}
 	return nil
+}
+
+func (d *doctor) unstorable(cands []*candidate) ([]string, error) {
+	used := map[string]string{}
+	var notes []string
+	for _, c := range keptCandidates(cands) {
+		dir, err := d.layerDir(scopeLayer(c.target.Scope))
+		if err != nil {
+			return nil, err
+		}
+		path, err := library.ItemPath(dir, c.it)
+		switch {
+		case err != nil:
+			c.drop = true
+			notes = append(notes, fmt.Sprintf("%s (%v)", c.it.Name, err))
+		case used[path] != "":
+			c.drop = true
+			notes = append(notes, fmt.Sprintf("%s (same file name as %s)", c.it.Name, used[path]))
+		default:
+			used[path] = c.it.Name
+		}
+	}
+	return notes, nil
 }
 
 func storedItems(cands []*candidate) []library.Item {
