@@ -1,19 +1,12 @@
 package doctor
 
 import (
-	"fmt"
 	"maps"
 	"reflect"
 	"slices"
 	"strings"
 
 	"github.com/antonL95/promptstor/internal/library"
-)
-
-const (
-	questionShare        = "Share %s %q with %s?"
-	questionShareVersion = "Which version of %s %q should %s get?"
-	versionLabel         = "the %s version"
 )
 
 func perTool(kind library.Kind) bool {
@@ -33,7 +26,7 @@ type sharedName struct {
 	versions []*candidate
 }
 
-func (d *doctor) pullPerTool(s scopeImports, selected []string) ([]*candidate, error) {
+func pullPerTool(s scopeImports, selected []string) []*candidate {
 	var names []*sharedName
 	for _, tool := range selected {
 		for _, it := range s.byTool[tool].Items {
@@ -51,12 +44,9 @@ func (d *doctor) pullPerTool(s scopeImports, selected []string) ([]*candidate, e
 	var all []*candidate
 	for _, n := range names {
 		n.nameFiles()
-		if err := d.share(n, selected); err != nil {
-			return nil, err
-		}
 		all = append(all, n.versions...)
 	}
-	return all, nil
+	return all
 }
 
 func (n *sharedName) add(it library.Item, tool string, s scopeImports) {
@@ -98,39 +88,6 @@ func sameVersion(stored library.Item, it library.Item, tool string) bool {
 		storedNative = stored.Native[stored.Targets.Include[0]]
 	}
 	return reflect.DeepEqual(storedNative, it.Native[tool])
-}
-
-func (d *doctor) share(n *sharedName, selected []string) error {
-	var others []string
-	for _, tool := range selected {
-		held := slices.ContainsFunc(n.versions, func(c *candidate) bool { return slices.Contains(c.it.Targets.Include, tool) })
-		if !held && d.supports(tool, n.kind) {
-			others = append(others, tool)
-		}
-	}
-	if len(others) == 0 {
-		return nil
-	}
-	list := strings.Join(others, ", ")
-	ok, err := d.p.Confirm(fmt.Sprintf(questionShare, kindLabel(n.kind), n.name, list), false)
-	if err != nil || !ok {
-		return err
-	}
-	chosen := n.versions[0]
-	if len(n.versions) > 1 {
-		labels := make([]string, len(n.versions))
-		for i, c := range n.versions {
-			labels[i] = fmt.Sprintf(versionLabel, strings.Join(c.it.Targets.Include, ", "))
-		}
-		at, err := d.p.Select(fmt.Sprintf(questionShareVersion, kindLabel(n.kind), n.name, list), labels, 0)
-		if err != nil {
-			return err
-		}
-		chosen = n.versions[at]
-	}
-	chosen.it.Targets.Include = append(chosen.it.Targets.Include, others...)
-	slices.Sort(chosen.it.Targets.Include)
-	return nil
 }
 
 func (d *doctor) supports(tool string, kind library.Kind) bool {

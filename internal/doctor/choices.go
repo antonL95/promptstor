@@ -1,0 +1,168 @@
+package doctor
+
+import (
+	"bytes"
+	"maps"
+	"slices"
+
+	"github.com/antonL95/promptstor/internal/fsx"
+	"github.com/antonL95/promptstor/internal/library"
+)
+
+type Group int
+
+const (
+	GroupShared Group = iota
+	GroupKept
+	GroupDifferent
+	GroupLeftAlone
+)
+
+type choice struct {
+	cand     *candidate
+	group    Group
+	reach    []string
+	versions map[string]library.Item
+	winner   string
+}
+
+type firstRunChoices struct {
+	primary             string
+	tools               []string
+	items               []*choice
+	leftAlone           int
+	guards, registerMCP bool
+}
+
+func (d *doctor) decide(s *firstRunState) (*firstRunChoices, error) {
+	s.cands = d.pull(s.scopes, ranked(s.selected, s.primary, s.counts), s.selected)
+	a, err := d.collectFiles(s.cands, s.isExternal)
+	if err != nil {
+		return nil, err
+	}
+	s.adoption = a
+	c := &firstRunChoices{primary: s.primary, tools: s.selected, guards: true, registerMCP: true}
+	for _, cand := range keptCandidates(s.cands) {
+		ch := classify(s, cand)
+		ch.reach = d.reach(ch, s.selected)
+		c.items = append(c.items, ch)
+	}
+	c.leftAlone = leftAlone(s)
+	return c, nil
+}
+
+func classify(s *firstRunState, cand *candidate) *choice {
+	ch := &choice{cand: cand, winner: cand.tool, versions: map[string]library.Item{}}
+	switch {
+	case perTool(cand.it.Kind):
+		ch.group = GroupKept
+		ch.holdAll(cand.it.Targets.Include)
+	case cand.it.Kind == library.KindPermission:
+		ch.group = GroupKept
+		ch.holdAll(cand.sources)
+		if p := cand.it.Portable; p != nil && len(p.AllowMCPServers) == 0 {
+			ch.group = GroupShared
+		}
+	default:
+		ch.group = GroupShared
+		for tool, it := range copiesOf(s, cand) {
+			ch.versions[tool] = it
+			if !sameContent(it, cand.it) {
+				ch.group = GroupDifferent
+			}
+		}
+	}
+	return ch
+}
+
+func (ch *choice) holdAll(tools []string) {
+	for _, tool := range tools {
+		ch.versions[tool] = ch.cand.it
+	}
+}
+
+func copiesOf(s *firstRunState, cand *candidate) map[string]library.Item {
+	copies := map[string]library.Item{cand.tool: cand.it}
+	for _, scope := range s.scopes {
+		if scope.target.Scope != cand.target.Scope || scope.target.ProjectRoot != cand.target.ProjectRoot {
+			continue
+		}
+		for _, tool := range s.selected {
+			if _, found := copies[tool]; found {
+				continue
+			}
+			for _, it := range scope.byTool[tool].Items {
+				if it, ok := pullable(it, tool); ok && sameItem(it, cand.it) {
+					copies[tool] = it
+					break
+				}
+			}
+		}
+	}
+	return copies
+}
+
+func sameItem(a, b library.Item) bool {
+	if a.Kind != b.Kind {
+		return false
+	}
+	return normalName(a.Name) == normalName(b.Name) || (a.Kind == library.KindRule && ruleText(a) == ruleText(b))
+}
+
+func sameContent(a, b library.Item) bool {
+	if a.Kind == library.KindRule {
+		return ruleText(a) == ruleText(b)
+	}
+	if a.Description != b.Description || a.Body != b.Body || len(a.Files) != len(b.Files) {
+		return false
+	}
+	for name, f := range a.Files {
+		if other, found := b.Files[name]; !found || !bytes.Equal(f.Data, other.Data) {
+			return false
+		}
+	}
+	return true
+}
+
+func (d *doctor) reach(ch *choice, selected []string) []string {
+	if ch.group == GroupKept {
+		return slices.Sorted(maps.Keys(ch.versions))
+	}
+	var tools []string
+	for _, tool := range selected {
+		if d.supports(tool, ch.cand.it.Kind) {
+			tools = append(tools, tool)
+		}
+	}
+	return tools
+}
+
+func (c *firstRunChoices) apply() {
+	for _, ch := range c.items {
+		it := &ch.cand.it
+		switch {
+		case ch.group == GroupKept, it.Kind == library.KindPermission:
+			it.Targets.Include = slices.Clone(ch.reach)
+		default:
+			it.Targets.Include = nil
+		}
+	}
+}
+
+func leftAlone(s *firstRunState) int {
+	paths := map[string]bool{}
+	for _, scope := range s.scopes {
+		root := scopeRoot(scope.target)
+		for _, tool := range s.selected {
+			for _, it := range scope.byTool[tool].Items {
+				if it.Source == "" || paths[it.Source] {
+					continue
+				}
+				if _, linked, err := fsx.LinkedAncestor(root, it.Source); s.isExternal(it.Source) || (err == nil && linked) {
+					paths[it.Source] = true
+				}
+			}
+		}
+	}
+	return len(paths)
+}

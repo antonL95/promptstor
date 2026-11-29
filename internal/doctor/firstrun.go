@@ -11,18 +11,14 @@ import (
 	"github.com/antonL95/promptstor/internal/policy"
 )
 
-const (
-	questionGuards = "Install edit guards in every selected tool that supports them?"
-	questionMCP    = "Register the promptstor MCP server in every selected tool?"
-	noteGuards     = "\nEdit guards stop agents from editing the files PromptStor owns. Antigravity gets no edit guard in this release.\n"
-)
-
 type firstRunState struct {
 	found      []detected
 	scopes     []scopeImports
 	primary    string
 	selected   []string
+	counts     map[string]int
 	cands      []*candidate
+	choices    *firstRunChoices
 	moves      []*move
 	adoption   adoption
 	snapshot   string
@@ -41,17 +37,13 @@ func (d *doctor) firstRun(s *firstRunState) (int, error) {
 		d.w.printf(noToolsDetected)
 		return 0, nil
 	}
-	steps := []func(*firstRunState) error{d.discover, d.compareAndPull, d.askExternal, d.adopt, d.snapshot, d.writeLibrary}
+	steps := []func(*firstRunState) error{d.discover, d.compareAndDecide, d.adopt, d.snapshot, d.writeLibrary}
 	for _, step := range steps {
 		if err := step(s); err != nil {
 			return 0, err
 		}
 	}
-	cfg, err := d.configure(s)
-	if err != nil {
-		return 0, err
-	}
-	return d.planAndApply(s, cfg)
+	return d.planAndApply(s, s.configure())
 }
 
 func (d *doctor) discover(s *firstRunState) error {
@@ -61,18 +53,27 @@ func (d *doctor) discover(s *firstRunState) error {
 		return err
 	}
 	s.scopes = scopes
-	if s.primary, err = d.choosePrimary(installed, itemCounts(scopes, d.ownAreas(s.found))); err != nil {
+	s.counts = itemCounts(scopes, d.ownAreas(s.found))
+	if s.primary, err = d.choosePrimary(installed, s.counts); err != nil {
 		return err
 	}
-	s.selected, err = d.chooseTools(s.found, s.primary)
+	s.selected, err = d.selectTools(installed, s.primary)
 	return err
 }
 
-func (d *doctor) compareAndPull(s *firstRunState) error {
+func (d *doctor) compareAndDecide(s *firstRunState) error {
 	s.comparison = d.printComparison(s.scopes)
-	cands, err := d.pull(s.scopes, s.primary, s.selected)
-	s.cands = cands
-	return err
+	choices, err := d.decide(s)
+	if err != nil {
+		return err
+	}
+	choices.apply()
+	s.choices = choices
+	return nil
+}
+
+func (s *firstRunState) isExternal(path string) bool {
+	return plan.External(s.external, path)
 }
 
 func (d *doctor) adopt(s *firstRunState) error {
@@ -81,15 +82,7 @@ func (d *doctor) adopt(s *firstRunState) error {
 		return err
 	}
 	s.moves = moves
-	if err := d.askMoves(s.moves); err != nil {
-		return err
-	}
-	if err := d.prepareMoves(s.moves, false); err != nil {
-		return err
-	}
-	a, err := d.collectFiles(s.cands, s.isExternal)
-	s.adoption = a
-	return err
+	return d.prepareMoves(s.moves, false)
 }
 
 func (d *doctor) snapshot(s *firstRunState) error {
@@ -118,19 +111,10 @@ func (d *doctor) writeLibrary(s *firstRunState) error {
 	return d.prepareMoves(s.moves, true)
 }
 
-func (d *doctor) configure(s *firstRunState) (config.Config, error) {
+func (s *firstRunState) configure() config.Config {
 	cfg := config.Config{Version: 1, Primary: s.primary, Tools: s.selected, Adopted: s.adoption.adopt, External: s.external}
-	d.w.printf(noteGuards)
-	guards, err := d.p.Confirm(questionGuards, true)
-	if err != nil {
-		return cfg, err
-	}
-	register, err := d.p.Confirm(questionMCP, true)
-	if err != nil {
-		return cfg, err
-	}
-	cfg.EditGuards, cfg.RegisterMCP = guards, register
-	return cfg, nil
+	cfg.EditGuards, cfg.RegisterMCP = s.choices.guards, s.choices.registerMCP
+	return cfg
 }
 
 func (d *doctor) planAndApply(s *firstRunState, cfg config.Config) (int, error) {

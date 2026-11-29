@@ -27,19 +27,13 @@ import (
 )
 
 const (
-	pulledCommits  = `Rule "Commits" is only in codex`
-	moveRules      = "Move the rules of"
-	deleteOriginal = "Delete the original"
-	applyChanges   = "Apply these changes"
-	syncNow        = "Sync now"
-	handEdited     = "changed outside PromptStor"
-	keepSecret     = "Keep it anyway?"
-	promoteGrant   = "Promote runtime grant"
-	acknowledge    = "Acknowledge"
-	editGuards     = "edit guards"
-	registerMCP    = "MCP server"
-	keepInSync     = "keep in sync"
-	choosePrimary  = "primary"
+	applyChanges  = "Apply these changes"
+	syncNow       = "Sync now"
+	handEdited    = "changed outside PromptStor"
+	keepSecret    = "Keep it anyway?"
+	promoteGrant  = "Promote runtime grant"
+	acknowledge   = "Acknowledge"
+	choosePrimary = "primary"
 )
 
 type answer struct{ question, reply string }
@@ -263,7 +257,7 @@ func TestFirstRunSnapshotBeforeLibraryWrite(t *testing.T) {
 	})
 	t.Run("snapshot covers every detected tool", func(t *testing.T) {
 		env := fixtureHome(t)
-		firstRun(t, env, answer{keepInSync, "claude-code,codex"})
+		firstRun(t, env)
 		snaps, err := backup.Store{Env: env}.List()
 		if err != nil {
 			t.Fatal(err)
@@ -288,7 +282,7 @@ func TestFirstRunSnapshotBeforeLibraryWrite(t *testing.T) {
 		if cfg.FirstRunSnapshot != snap.ID {
 			t.Errorf("config first_run_snapshot = %q, want %q", cfg.FirstRunSnapshot, snap.ID)
 		}
-		if !slices.Equal(cfg.Tools, []string{"claude-code", "codex"}) || cfg.Primary != "claude-code" {
+		if !slices.Equal(cfg.Tools, []string{"claude-code", "codex", "gemini-cli"}) || cfg.Primary != "claude-code" {
 			t.Errorf("config tools %v primary %q", cfg.Tools, cfg.Primary)
 		}
 	})
@@ -316,7 +310,7 @@ func TestAnswerNoChangesNothingButLibraryAndSnapshot(t *testing.T) {
 	for _, dir := range []string{".claude", ".codex", ".gemini", "notes"} {
 		before = append(before, testenv.TreeHash(t, filepath.Join(env.Home, dir)))
 	}
-	run(t, env, &script{answers: []answer{{applyChanges, "no"}, {deleteOriginal, "yes"}}}, doctor.Options{})
+	run(t, env, &script{answers: []answer{{applyChanges, "no"}}}, doctor.Options{})
 	for i, dir := range []string{".claude", ".codex", ".gemini", "notes"} {
 		if testenv.TreeHash(t, filepath.Join(env.Home, dir)) != before[i] {
 			t.Errorf("%s changed after answering no", dir)
@@ -357,10 +351,7 @@ func TestFirstRunMovesHandWrittenRulesKeepingOtherText(t *testing.T) {
 func TestImportedFilesAreNeverEdited(t *testing.T) {
 	env := fixtureHome(t)
 	review := read(t, reviewNote(env))
-	_, s := firstRun(t, env)
-	if s.wasAsked(moveRules + " " + reviewNote(env)) {
-		t.Error("offered to move the rules of an imported file")
-	}
+	firstRun(t, env)
 	if read(t, reviewNote(env)) != review {
 		t.Error("imported notes/review.md was edited")
 	}
@@ -369,22 +360,22 @@ func TestImportedFilesAreNeverEdited(t *testing.T) {
 	}
 }
 
-func TestAdoptionRemovesImportLineOfFullyPulledImport(t *testing.T) {
+func TestFirstRunKeepsImportLinesAndDoesNotDuplicateWhatTheyLoad(t *testing.T) {
 	env := fixtureHome(t)
 	firstRun(t, env)
 	doc := read(t, claudeMD(env))
-	if strings.Contains(doc, "@~/notes/review.md") {
-		t.Errorf("import of a fully pulled file kept:\n%s", doc)
+	if !strings.Contains(doc, "@~/notes/review.md") {
+		t.Errorf("import line removed:\n%s", doc)
 	}
-	if n := strings.Count(doc, "Read the whole diff before commenting."); n != 1 {
-		t.Errorf("Code review appears %d times in CLAUDE.md:\n%s", n, doc)
+	if strings.Contains(doc, "Read the whole diff before commenting.") {
+		t.Errorf("CLAUDE.md holds a copy of a rule it already imports:\n%s", doc)
 	}
-
-	env = fixtureHome(t)
-	write(t, reviewNote(env), "# Review notes\n\n"+read(t, reviewNote(env)))
-	firstRun(t, env)
-	if !strings.Contains(read(t, claudeMD(env)), "@~/notes/review.md") {
-		t.Error("import removed although not every rule of the file was pulled")
+	if n := strings.Count(read(t, codexMD(env)), "Read the whole diff before commenting."); n != 1 {
+		t.Errorf("Code review appears %d times in codex AGENTS.md", n)
+	}
+	it, found := libraryItem(t, env, library.KindRule, "Code review")
+	if !found || !slices.Equal(it.Targets.Exclude, []string{"claude-code"}) {
+		t.Errorf("Code review %v excludes %v, want claude-code, which imports it", found, it.Targets.Exclude)
 	}
 }
 
@@ -400,10 +391,7 @@ func TestSymlinkedToolFileIsNotAdoptedButRulesArePulled(t *testing.T) {
 	}
 	before := testenv.TreeHash(t, filepath.Join(env.Home, "dotfiles"))
 	review := read(t, reviewNote(env))
-	out, s := firstRun(t, env)
-	if s.wasAsked(moveRules + " " + claudeMD(env)) {
-		t.Error("offered to move the rules of a symlinked tool file")
-	}
+	out, _ := firstRun(t, env)
 	if !strings.Contains(out, claudeMD(env)+" is blocked") {
 		t.Errorf("blocked tool file not reported:\n%s", out)
 	}
@@ -427,9 +415,6 @@ func TestProjectFirstRun(t *testing.T) {
 	claude := filepath.Join(root, "CLAUDE.md")
 	s := &script{answers: []answer{{applyChanges, "yes"}}}
 	out, _ := run(t, env, s, doctor.Options{Project: root})
-	if !s.wasAsked(moveRules + " " + agents) {
-		t.Errorf("project AGENTS.md not offered for adoption: %v", s.asked)
-	}
 	layer, err := library.LoadLayer(filepath.Join(root, ".promptstor"), library.LayerProject, library.LoadOptions{})
 	if err != nil {
 		t.Fatal(err)
@@ -448,8 +433,8 @@ func TestProjectFirstRun(t *testing.T) {
 	if !strings.Contains(doc, "# Example service") || strings.Count(doc, "Run make build before pushing.") != 1 || !strings.Contains(doc, "<!-- promptstor:begin -->") {
 		t.Errorf("project AGENTS.md:\n%s", doc)
 	}
-	if n := strings.Count(read(t, claude), "Use plan mode for large changes."); n != 1 {
-		t.Errorf("Claude only rule appears %d times in CLAUDE.md:\n%s", n, read(t, claude))
+	if n := strings.Count(read(t, claude)+doc, "Use plan mode for large changes."); n != 1 || !strings.Contains(doc, "Use plan mode for large changes.") {
+		t.Errorf("Claude only rule appears %d times in CLAUDE.md and AGENTS.md, want once, shared through AGENTS.md:\n%s\n%s", n, read(t, claude), doc)
 	}
 	snaps, err := backup.Store{Env: env}.List()
 	if err != nil {
@@ -461,72 +446,40 @@ func TestProjectFirstRun(t *testing.T) {
 	}
 }
 
-func TestFirstRunDeclinedMoveKeepsFileAndSkipsItsRules(t *testing.T) {
+func TestFirstRunNeverDeletesAnOriginalTheAgentAlreadyLoads(t *testing.T) {
 	env := fixtureHome(t)
-	original := read(t, claudeMD(env))
-	firstRun(t, env, answer{moveRules + " " + claudeMD(env), "no"})
-	if _, found := libraryItem(t, env, library.KindRule, "Style"); found {
-		t.Error("Style pulled although its file was not moved")
-	}
-	if doc := read(t, claudeMD(env)); !strings.HasPrefix(doc, original) {
-		t.Errorf("hand-written text changed:\n%s", doc)
-	}
-}
-
-func TestFirstRunDeletesRenamedOriginalOnConsent(t *testing.T) {
-	for _, consent := range []bool{true, false} {
-		t.Run(fmt.Sprint(consent), func(t *testing.T) {
-			env := fixtureHome(t)
-			reply := "no"
-			if consent {
-				reply = "yes"
-			}
-			out, s := firstRun(t, env, answer{deleteOriginal, reply})
-			if !s.wasAsked(deleteOriginal) || !strings.Contains(out, goStyle(env)) {
-				t.Fatalf("renamed original not listed:\n%s", out)
-			}
-			_, pulled := libraryItem(t, env, library.KindRule, "Go Style")
-			renamed := exists(filepath.Join(env.Home, ".claude", "rules", "go-style.md"))
-			if pulled != consent || renamed != consent || exists(goStyle(env)) == consent {
-				t.Errorf("pulled %v, renamed %v, original kept %v", pulled, renamed, exists(goStyle(env)))
-			}
-		})
-	}
-}
-
-func TestFirstRunKeepsOriginalFolderHoldingCredentials(t *testing.T) {
-	env := fixtureHome(t)
+	original := read(t, goStyle(env))
+	naming := filepath.Join(env.Home, ".claude", "rules", "Naming.md")
+	write(t, naming, "## Naming\n\nUse full words in names.\n")
 	folder := filepath.Join(env.Home, ".claude", "skills", "Deploy Steps")
 	write(t, filepath.Join(folder, "SKILL.md"), "---\nname: deploy-steps\ndescription: Deploy the preview\n---\nDeploy the preview.\n")
 	credential := filepath.Join(folder, "token.json")
 	write(t, credential, "{}\n")
 
-	out, s := firstRun(t, env, answer{deleteOriginal + " " + folder, "yes"})
+	firstRun(t, env)
 
-	if !s.wasAsked(deleteOriginal + " " + folder) {
-		t.Fatalf("not asked about %s: %v\n%s", folder, s.asked, out)
+	if read(t, goStyle(env)) != original || !exists(naming) || !exists(credential) {
+		t.Fatal("an original the agent loads was deleted or changed")
 	}
-	if !exists(credential) {
-		t.Fatal("the credential file inside the adopted folder was deleted")
+	for _, path := range []string{filepath.Join(env.Home, ".claude", "rules", "go-style.md"), filepath.Join(env.Home, ".claude", "skills", "deploy-steps")} {
+		if exists(path) {
+			t.Errorf("%s written beside the original claude-code already loads", path)
+		}
 	}
-	if want := "kept " + folder + ": it holds " + credential; !strings.Contains(out, want) {
-		t.Errorf("output does not report the kept folder (%q):\n%s", want, out)
+	if strings.Contains(read(t, claudeMD(env)), "Use full words in names.") {
+		t.Errorf("CLAUDE.md holds a copy of Naming.md:\n%s", read(t, claudeMD(env)))
 	}
-}
-
-func TestFirstRunAsksAboutRuleFileMovedIntoSection(t *testing.T) {
-	env := fixtureHome(t)
-	naming := filepath.Join(env.Home, ".claude", "rules", "Naming.md")
-	write(t, naming, "## Naming\n\nUse full words in names.\n")
-	_, s := firstRun(t, env, answer{deleteOriginal + " " + naming, "yes"})
-	if !s.wasAsked(deleteOriginal + " " + naming) {
-		t.Fatalf("not asked about %s: %v", naming, s.asked)
+	codex := read(t, codexMD(env))
+	for _, shared := range []string{"Use full words in names."} {
+		if !strings.Contains(codex, shared) {
+			t.Errorf("codex AGENTS.md lacks %q:\n%s", shared, codex)
+		}
 	}
-	if exists(naming) {
-		t.Error("original rule file kept after consent")
-	}
-	if n := strings.Count(read(t, claudeMD(env)), "Use full words in names."); n != 1 {
-		t.Errorf("Naming appears %d times in CLAUDE.md", n)
+	for _, name := range []string{"Go Style", "Naming"} {
+		it, found := libraryItem(t, env, library.KindRule, name)
+		if !found || !slices.Equal(it.Targets.Exclude, []string{"claude-code"}) {
+			t.Errorf("%s %v excludes %v, want claude-code", name, found, it.Targets.Exclude)
+		}
 	}
 }
 
@@ -549,21 +502,18 @@ func TestFirstRunAgainAfterNoReusesLibrary(t *testing.T) {
 	}
 }
 
-func TestFirstRunStoresGuardAnswers(t *testing.T) {
+func TestFirstRunTurnsOnGuardsAndMCPWithoutAsking(t *testing.T) {
 	env := fixtureHome(t)
-	out, s := firstRun(t, env, answer{editGuards, "no"})
-	if !s.wasAsked(editGuards) || !s.wasAsked(registerMCP) {
-		t.Fatalf("questions asked: %v", s.asked)
+	_, s := firstRun(t, env)
+	if !slices.Equal(s.asked, []string{"Which tool is your primary? Its version wins when tools disagree.", "Apply these changes?"}) {
+		t.Errorf("questions asked: %v", s.asked)
 	}
 	cfg, _, err := config.Load(env.ConfigFile())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.EditGuards || !cfg.RegisterMCP {
+	if !cfg.EditGuards || !cfg.RegisterMCP {
 		t.Errorf("edit guards %v, register MCP %v", cfg.EditGuards, cfg.RegisterMCP)
-	}
-	if !strings.Contains(out, "Antigravity gets no edit guard") {
-		t.Errorf("Antigravity guard note missing:\n%s", out)
 	}
 }
 
@@ -749,7 +699,7 @@ func TestKeepingAServerEditWithASecretMovesItToAReference(t *testing.T) {
 	env := fixtureHome(t)
 	state := filepath.Join(env.Home, ".claude.json")
 	write(t, state, `{"mcpServers": {"tracker": {"type": "stdio", "command": "example-tracker", "args": ["--verbose"]}}}`+"\n")
-	firstRun(t, env, answer{keepInSync, "claude-code,codex"})
+	firstRun(t, env)
 	write(t, state, strings.Replace(read(t, state), `"args": ["--verbose"]`, `"args": ["--verbose"], "env": {"API_TOKEN": "fixture-literal-value-0006"}`, 1))
 	if !strings.Contains(read(t, state), "fixture-literal-value-0006") {
 		t.Fatalf("setup: %s", read(t, state))
@@ -788,7 +738,7 @@ func TestMovedHeaderSecretsGetAVariablePerServer(t *testing.T) {
 		`"tracker": {"type": "http", "url": "https://tracker.example.com/mcp"}, `+
 		`"docs": {"type": "http", "url": "https://docs.example.com/mcp"}, `+
 		`"other": {"type": "stdio", "command": "example-other", "env": {"TOKEN": "${TRACKER_AUTHORIZATION}"}}}}`+"\n")
-	firstRun(t, env, answer{keepInSync, "claude-code,codex"})
+	firstRun(t, env)
 	edited := read(t, state)
 	for _, host := range []string{"tracker", "docs"} {
 		edited = strings.Replace(edited, `"url": "https://`+host+`.example.com/mcp"`, `"url": "https://`+host+`.example.com/mcp", "headers": {"Authorization": "Bearer fixture-`+host+`-0007"}`, 1)
@@ -841,12 +791,12 @@ func TestKeepingAProjectHandEditWithASecretIsRefused(t *testing.T) {
 	env := fixtureHome(t)
 	root := testenv.Home(t, "testdata/project").Home
 	run(t, env, &script{answers: []answer{{applyChanges, "yes"}}}, doctor.Options{Project: root})
-	claude := filepath.Join(root, "CLAUDE.md")
-	if !strings.Contains(read(t, claude), "Use plan mode for large changes.") {
-		t.Fatalf("setup: %s", read(t, claude))
+	agents := filepath.Join(root, "AGENTS.md")
+	if !strings.Contains(read(t, agents), "Use plan mode for large changes.") {
+		t.Fatalf("setup: %s", read(t, agents))
 	}
-	edited := strings.Replace(read(t, claude), "Use plan mode for large changes.", "Use plan mode for large changes.\nUse API_TOKEN=fixture-literal-value-0001 for the staging checks.", 1)
-	write(t, claude, edited)
+	edited := strings.Replace(read(t, agents), "Use plan mode for large changes.", "Use plan mode for large changes.\nUse API_TOKEN=fixture-literal-value-0001 for the staging checks.", 1)
+	write(t, agents, edited)
 	layer := filepath.Join(root, ".promptstor")
 	before := testenv.TreeHash(t, layer)
 	s := &script{answers: []answer{{handEdited, "Keep the hand edit (pull it into the library)"}, {keepSecret, "yes"}, {syncNow, "yes"}}}
@@ -859,8 +809,8 @@ func TestKeepingAProjectHandEditWithASecretIsRefused(t *testing.T) {
 	if testenv.TreeHash(t, layer) != before {
 		t.Error("the project library changed")
 	}
-	if read(t, claude) != edited {
-		t.Errorf("the hand edited file changed:\n%s", read(t, claude))
+	if read(t, agents) != edited {
+		t.Errorf("the hand edited file changed:\n%s", read(t, agents))
 	}
 	if strings.Contains(out, "fixture-literal-value-0001") {
 		t.Errorf("the secret value was printed:\n%s", out)
@@ -893,7 +843,7 @@ func TestKeepingAHandEditPullsStructuredItems(t *testing.T) {
 			env := fixtureHome(t)
 			write(t, filepath.Join(env.Home, ".claude.json"), `{"mcpServers": {"tracker": {"type": "stdio", "command": "example-tracker", "args": ["--verbose"]}}}`+"\n")
 			write(t, settings(env), `{"hooks": {"PreToolUse": [{"matcher": "Edit", "hooks": [{"type": "command", "command": "/opt/example/guard.sh", "timeout": 30}]}]}}`+"\n")
-			firstRun(t, env, answer{keepInSync, "claude-code,codex"})
+			firstRun(t, env)
 			path := c.path(env)
 			if !strings.Contains(read(t, path), c.from) {
 				t.Fatalf("setup: %s lacks %s:\n%s", path, c.from, read(t, path))

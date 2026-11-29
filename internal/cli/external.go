@@ -11,7 +11,7 @@ import (
 	"github.com/antonL95/promptstor/internal/config"
 )
 
-var errNoConfig = errors.New("no configuration yet; run promptstor doctor first, it asks which files another tool writes")
+var errNoConfig = errors.New("no configuration yet; run promptstor doctor first")
 
 func newExternalCommand(d Deps) *cobra.Command {
 	cmd := &cobra.Command{

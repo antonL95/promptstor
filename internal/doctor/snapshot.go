@@ -51,11 +51,6 @@ func (d *doctor) changedFileEntries(s *firstRunState) []plan.SnapshotEntry {
 			entries = mergeEntries(entries, []plan.SnapshotEntry{{Tool: m.reader, Path: m.path, Root: m.root}})
 		}
 	}
-	for _, del := range s.adoption.deletions {
-		for _, c := range del.owners {
-			entries = mergeEntries(entries, []plan.SnapshotEntry{{Tool: c.tool, Path: del.path, Root: del.root}})
-		}
-	}
 	return entries
 }
 

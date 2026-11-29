@@ -6,7 +6,6 @@ import (
 	"maps"
 	"os"
 	"slices"
-	"strings"
 
 	"github.com/antonL95/promptstor/internal/adapter"
 	"github.com/antonL95/promptstor/internal/adapter/agentsmd"
@@ -16,10 +15,7 @@ import (
 	"github.com/antonL95/promptstor/internal/plan"
 )
 
-const (
-	questionMove = "Move the rules of %s into PromptStor's managed section?"
-	noteBlocked  = "%s is blocked (%s); PromptStor edits nothing there and still pulls its rules for the other tools\n"
-)
+const noteBlocked = "%s is blocked (%s); PromptStor edits nothing there and still pulls its rules for the other tools\n"
 
 type moveRule struct {
 	it    library.Item
@@ -30,7 +26,6 @@ type move struct {
 	path, root string
 	reader     string
 	rules      []moveRule
-	imports    []importLine
 	accepted   bool
 	before     []byte
 	after      []byte
@@ -63,11 +58,7 @@ func (d *doctor) collectMoves(scopes []scopeImports, cands []*candidate, selecte
 				d.w.printf(noteBlocked, path, firstOf(reason, err))
 				continue
 			}
-			mv, err := d.targetMove(s, path, local, targets)
-			if err != nil {
-				return nil, err
-			}
-			if mv != nil {
+			if mv := targetMove(s, path, local); mv != nil {
 				moves = append(moves, mv)
 			}
 		}
@@ -129,7 +120,7 @@ func blockedReason(units []plan.Unit, m manifest.Manifest, tools, external []str
 	return "", nil
 }
 
-func (d *doctor) targetMove(s scopeImports, path string, local []*candidate, targets exportTargets) (*move, error) {
+func targetMove(s scopeImports, path string, local []*candidate) *move {
 	mv := &move{path: path, root: scopeRoot(s.target)}
 	for _, tool := range s.ordered {
 		for _, it := range s.byTool[tool].Items {
@@ -142,23 +133,16 @@ func (d *doctor) targetMove(s scopeImports, path string, local []*candidate, tar
 			if tool != mv.reader || titleOnlyRule(it) {
 				continue
 			}
-			if owner := ownerOf(it, local); owner != nil {
+			if owner := ownerOf(it, local); owner != nil && !slices.Contains(owner.it.Targets.Exclude, tool) {
 				mv.rules = append(mv.rules, moveRule{it: it, owner: owner})
 			}
 		}
 	}
-	if mv.reader == "" {
-		return nil, nil
+	if len(mv.rules) == 0 {
+		return nil
 	}
-	imports, err := d.pulledImports(s, mv, local, targets)
-	if err != nil {
-		return nil, err
-	}
-	mv.imports = imports
-	if len(mv.rules) == 0 && len(mv.imports) == 0 {
-		return nil, nil
-	}
-	return mv, nil
+	mv.accepted = true
+	return mv
 }
 
 func ownerOf(it library.Item, cands []*candidate) *candidate {
@@ -168,28 +152,6 @@ func ownerOf(it library.Item, cands []*candidate) *candidate {
 		}
 	}
 	return coveredBy(it, cands)
-}
-
-func (d *doctor) askMoves(moves []*move) error {
-	for _, m := range moves {
-		var names []string
-		for _, r := range m.rules {
-			names = append(names, r.it.Name)
-		}
-		for _, imp := range m.imports {
-			names = append(names, "the import of "+imp.target+" (all of its rules are pulled)")
-		}
-		d.w.printf("\n%s holds what the library will manage: %s\n", m.path, strings.Join(names, ", "))
-		ok, err := d.p.Confirm(fmt.Sprintf(questionMove, m.path), true)
-		if err != nil {
-			return err
-		}
-		m.accepted = ok
-		if !ok {
-			dropFrom(m.path, m.rules)
-		}
-	}
-	return nil
 }
 
 func dropFrom(path string, rules []moveRule) {
@@ -213,13 +175,7 @@ func (d *doctor) prepareMoves(moves []*move, requireStored bool) error {
 				rules = append(rules, r.it)
 			}
 		}
-		var lines []int
-		for _, imp := range m.imports {
-			if !slices.ContainsFunc(imp.owners, func(c *candidate) bool { return !ready(c) }) {
-				lines = append(lines, imp.line)
-			}
-		}
-		if len(rules) == 0 && len(lines) == 0 {
+		if len(rules) == 0 {
 			continue
 		}
 		info, err := os.Stat(m.path)
@@ -230,7 +186,7 @@ func (d *doctor) prepareMoves(moves []*move, requireStored bool) error {
 		if err != nil {
 			return fmt.Errorf("read %s: %w", m.path, err)
 		}
-		after, err := mdrules.Remove(removeLines(before, lines), m.path, rules, removeOptions(m.reader))
+		after, err := mdrules.Remove(before, m.path, rules, removeOptions(m.reader))
 		if err != nil {
 			d.w.printf("cannot find the rules in %s (%v); its rules are not pulled\n", m.path, err)
 			m.accepted = false

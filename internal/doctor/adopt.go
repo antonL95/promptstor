@@ -10,21 +10,13 @@ import (
 	"github.com/antonL95/promptstor/internal/fsx"
 	"github.com/antonL95/promptstor/internal/library"
 	"github.com/antonL95/promptstor/internal/manifest"
+	"github.com/antonL95/promptstor/internal/plan"
 )
 
-const (
-	questionDelete = "Delete the original %s?"
-	rulesDirName   = "rules"
-)
-
-type deletion struct {
-	path, root string
-	owners     []*candidate
-}
+const rulesDirName = "rules"
 
 type adoption struct {
-	deletions []*deletion
-	adopt     []string
+	adopt []string
 }
 
 func handWritten(it library.Item) bool {
@@ -40,24 +32,23 @@ func scopeRoot(t adapter.Target) string {
 
 func (d *doctor) collectFiles(cands []*candidate, external func(string) bool) (adoption, error) {
 	var a adoption
-	bySource := map[string]*deletion{}
 	for _, c := range keptCandidates(cands) {
 		switch c.it.Kind {
 		case library.KindPermission, library.KindHook, library.KindMCP:
 			continue
 		}
-		if handWritten(c.it) || c.it.Source == "" || external(c.it.Source) {
+		if c.it.Source == "" || external(c.it.Source) {
 			continue
 		}
-		ad, ok := d.adapter(c.tool)
-		if !ok {
-			return adoption{}, fmt.Errorf("unknown tool %q", c.tool)
-		}
-		t := c.target
-		t.Selected = []string{c.tool}
-		units, _, err := ad.Export(t, []library.Item{c.it})
+		units, err := d.ownExport(c)
 		if err != nil {
-			return adoption{}, fmt.Errorf("export %s %q: %w", c.it.Kind, c.it.Name, err)
+			return adoption{}, err
+		}
+		if handWritten(c.it) {
+			if !slices.ContainsFunc(units, func(u plan.Unit) bool { return u.Path == c.it.Source }) {
+				c.keepsOriginal()
+			}
+			continue
 		}
 		var elsewhere, same []string
 		for _, u := range units {
@@ -68,45 +59,36 @@ func (d *doctor) collectFiles(cands []*candidate, external func(string) bool) (a
 				elsewhere = append(elsewhere, u.Path)
 			}
 		}
-		if len(same) > 0 {
-			for _, path := range same {
-				if entry, err := fsx.Inspect(path); err == nil && entry.Exists && !external(path) && !slices.Contains(a.adopt, path) {
-					a.adopt = append(a.adopt, path)
-				}
+		for _, path := range same {
+			if entry, err := fsx.Inspect(path); err == nil && entry.Exists && !external(path) && !slices.Contains(a.adopt, path) {
+				a.adopt = append(a.adopt, path)
 			}
-			continue
 		}
-		if len(elsewhere) == 0 {
-			continue
+		if len(same) == 0 && len(elsewhere) > 0 {
+			c.keepsOriginal()
 		}
-		del := bySource[c.it.Source]
-		if del == nil {
-			del = &deletion{path: c.it.Source, root: scopeRoot(c.target)}
-			bySource[c.it.Source] = del
-			a.deletions = append(a.deletions, del)
-			d.w.printf("\n%s would exist twice after sync (PromptStor writes it as %s)\n", c.it.Source, strings.Join(elsewhere, ", "))
-		}
-		del.owners = append(del.owners, c)
 	}
 	slices.Sort(a.adopt)
-	return a, d.askDeletions(a.deletions)
+	return a, nil
 }
 
-func (d *doctor) askDeletions(deletions []*deletion) error {
-	for _, del := range deletions {
-		ok, err := d.p.Confirm(fmt.Sprintf(questionDelete, del.path), false)
-		if err != nil {
-			return err
-		}
-		if !ok {
-			for _, c := range del.owners {
-				c.drop = true
-			}
-		}
+func (d *doctor) ownExport(c *candidate) ([]plan.Unit, error) {
+	ad, ok := d.adapter(c.tool)
+	if !ok {
+		return nil, fmt.Errorf("unknown tool %q", c.tool)
 	}
-	return nil
+	t := c.target
+	t.Selected = []string{c.tool}
+	units, _, err := ad.Export(t, []library.Item{c.it})
+	if err != nil {
+		return nil, fmt.Errorf("export %s %q: %w", c.it.Kind, c.it.Name, err)
+	}
+	return units, nil
 }
 
-func (del *deletion) wanted() bool {
-	return slices.ContainsFunc(del.owners, func(c *candidate) bool { return c.kept() && c.stored })
+func (c *candidate) keepsOriginal() {
+	if !slices.Contains(c.it.Targets.Exclude, c.tool) {
+		c.it.Targets.Exclude = append(c.it.Targets.Exclude, c.tool)
+		slices.Sort(c.it.Targets.Exclude)
+	}
 }

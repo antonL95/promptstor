@@ -2,7 +2,6 @@ package doctor_test
 
 import (
 	"io"
-	"slices"
 	"strings"
 	"testing"
 
@@ -10,65 +9,25 @@ import (
 	"github.com/antonL95/promptstor/internal/library"
 )
 
-func TestFirstRunAsksWhereASingleToolRuleGoes(t *testing.T) {
-	cases := map[string]struct {
-		reply       string
-		inLibrary   bool
-		targets     []string
-		inClaudeMD  bool
-		inCodexFile bool
-	}{
-		"share":     {reply: "share with all selected tools", inLibrary: true, inClaudeMD: true, inCodexFile: true},
-		"keep only": {reply: "keep only in codex", inLibrary: true, targets: []string{"codex"}, inCodexFile: true},
-		"skip":      {reply: "skip", inCodexFile: true},
-	}
-	for name, c := range cases {
+func TestFirstRunSharesASingleToolRuleWithEveryAgent(t *testing.T) {
+	for name, p := range map[string]func() doctor.Prompter{
+		"answers": func() doctor.Prompter { return &script{answers: []answer{{applyChanges, "yes"}}} },
+		"yes":     func() doctor.Prompter { return doctor.LinePrompter(strings.NewReader(""), io.Discard, false, true) },
+	} {
 		t.Run(name, func(t *testing.T) {
 			env := fixtureHome(t)
 
-			_, s := firstRun(t, env, answer{pulledCommits, c.reply})
+			run(t, env, p(), doctor.Options{Yes: name == "yes"})
 
-			if !s.wasAsked(pulledCommits) {
-				t.Fatalf("never asked about Commits: %v", s.asked)
+			commits, found := libraryItem(t, env, library.KindRule, "Commits")
+			if !found || len(commits.Targets.Include) != 0 || len(commits.Targets.Exclude) != 0 {
+				t.Errorf("Commits %v targets %+v, want every agent", found, commits.Targets)
 			}
-			if s.wasAsked(`Pull rule "Commits"`) {
-				t.Errorf("also asked the pull question: %v", s.asked)
-			}
-			if s.wasAsked(`Rule "Testing"`) || s.wasAsked(`Rule "Style"`) || s.wasAsked(`Rule "Code review"`) {
-				t.Errorf("asked about rules that several tools hold: %v", s.asked)
-			}
-			it, found := libraryItem(t, env, library.KindRule, "Commits")
-			if found != c.inLibrary {
-				t.Fatalf("Commits in library = %v, want %v", found, c.inLibrary)
-			}
-			if found && !slices.Equal(it.Targets.Include, c.targets) {
-				t.Errorf("targets %v, want %v", it.Targets.Include, c.targets)
-			}
-			if got := strings.Contains(read(t, claudeMD(env)), "imperative mood"); got != c.inClaudeMD {
-				t.Errorf("Commits in CLAUDE.md = %v, want %v", got, c.inClaudeMD)
-			}
-			if got := strings.Contains(read(t, codexMD(env)), "imperative mood"); got != c.inCodexFile {
-				t.Errorf("Commits in codex AGENTS.md = %v, want %v", got, c.inCodexFile)
+			for path, doc := range map[string]string{claudeMD(env): read(t, claudeMD(env)), codexMD(env): read(t, codexMD(env))} {
+				if n := strings.Count(doc, "imperative mood"); n != 1 {
+					t.Errorf("Commits appears %d times in %s:\n%s", n, path, doc)
+				}
 			}
 		})
-	}
-}
-
-func TestFirstRunWithYesKeepsASingleToolRuleInItsTool(t *testing.T) {
-	env := fixtureHome(t)
-	p := doctor.LinePrompter(strings.NewReader(""), io.Discard, false, true)
-
-	run(t, env, p, doctor.Options{})
-
-	commits, found := libraryItem(t, env, library.KindRule, "Commits")
-	if !found || !slices.Equal(commits.Targets.Include, []string{"codex"}) {
-		t.Errorf("Commits %v targets %v, want only codex", found, commits.Targets.Include)
-	}
-	if strings.Contains(read(t, claudeMD(env)), "imperative mood") {
-		t.Error("a codex only rule was shared with claude-code under --yes")
-	}
-	shared, found := libraryItem(t, env, library.KindRule, "Testing")
-	if !found || len(shared.Targets.Include) != 0 {
-		t.Errorf("Testing %v targets %v, want shared", found, shared.Targets.Include)
 	}
 }

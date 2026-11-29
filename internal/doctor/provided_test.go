@@ -4,11 +4,13 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/antonL95/promptstor/internal/backup"
 	"github.com/antonL95/promptstor/internal/doctor"
+	"github.com/antonL95/promptstor/internal/library"
 	"github.com/antonL95/promptstor/internal/manifest"
 	"github.com/antonL95/promptstor/internal/paths"
 	"github.com/antonL95/promptstor/internal/plan"
@@ -49,7 +51,7 @@ func linkedOpencode(t *testing.T) (paths.Env, string, string, string) {
 func TestFirstRunWritesNoShadowCopyOfServersOpencodeAlreadyLoads(t *testing.T) {
 	env, _, linked, jsonc := linkedOpencode(t)
 
-	out, _ := firstRun(t, env, answer{keepInSync, "claude-code,codex,opencode"})
+	out, _ := firstRun(t, env)
 
 	if got := read(t, jsonc); strings.Contains(got, "example-tracker") || strings.Contains(got, "docs.example.com") {
 		t.Errorf("opencode.jsonc holds a shadow copy:\n%s", got)
@@ -79,6 +81,22 @@ func listSnapshots(t *testing.T, env paths.Env) []backup.Snapshot {
 	return snaps
 }
 
+func shareWith(t *testing.T, env paths.Env, kind library.Kind, name, tool string) {
+	t.Helper()
+	it, found := libraryItem(t, env, kind, name)
+	if !found {
+		t.Fatalf("setup: no %s %q in the library", kind, name)
+	}
+	it.Targets.Include = append(it.Targets.Include, tool)
+	slices.Sort(it.Targets.Include)
+	if _, err := library.WriteItem(env.LibraryDir(), it); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := newEngine(t, env).Sync("", plan.Options{}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func ownedShadowCopy(t *testing.T) (paths.Env, string, string) {
 	t.Helper()
 	env := fixtureHome(t)
@@ -94,7 +112,8 @@ func ownedShadowCopy(t *testing.T) (paths.Env, string, string) {
 	if err := os.WriteFile(filepath.Join(env.Home, ".claude.json"), []byte(claudeState), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	firstRun(t, env, answer{keepInSync, "claude-code,codex,opencode"}, answer{`Share MCP server "tracker"`, "yes"})
+	firstRun(t, env)
+	shareWith(t, env, library.KindMCP, "tracker", "opencode")
 	if !strings.Contains(read(t, jsonc), "example-tracker") {
 		t.Fatalf("setup: tracker not owned in opencode.jsonc:\n%s", read(t, jsonc))
 	}
@@ -272,7 +291,7 @@ func adoptedCopyBesideDotfiles(t *testing.T) (paths.Env, string, string) {
 	if err := os.WriteFile(jsonc, []byte(dotfilesServers), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	firstRun(t, env, answer{keepInSync, "claude-code,codex,opencode"})
+	firstRun(t, env)
 	dotfiles := filepath.Join(env.Home, "dotfiles", "opencode.json")
 	if err := os.MkdirAll(filepath.Dir(dotfiles), 0o755); err != nil {
 		t.Fatal(err)
@@ -391,7 +410,8 @@ func TestRemoveCopyQuestionKeepsAPathWithSpaces(t *testing.T) {
 	jsonc := filepath.Join(config, "opencode.jsonc")
 	write(t, jsonc, "{}\n")
 	write(t, filepath.Join(env.Home, ".claude.json"), `{"mcpServers":{"tracker":{"type":"stdio","command":"example-tracker","args":["--verbose"],"env":{"MODE":"readonly"}}}}`)
-	firstRun(t, env, answer{keepInSync, "claude-code,codex,opencode"}, answer{`Share MCP server "tracker"`, "yes"})
+	firstRun(t, env)
+	shareWith(t, env, library.KindMCP, "tracker", "opencode")
 	dotfiles := filepath.Join(env.Home, "dotfiles", "opencode.json")
 	write(t, dotfiles, strings.Replace(dotfilesServers, "--verbose", "--quiet", 1))
 	if err := os.Symlink(dotfiles, filepath.Join(config, "opencode.json")); err != nil {
@@ -408,7 +428,7 @@ func TestRemoveCopyQuestionKeepsAPathWithSpaces(t *testing.T) {
 
 func TestChangedLoadedServerIsAConflictNotAWrite(t *testing.T) {
 	env, dotfiles, linked, jsonc := linkedOpencode(t)
-	firstRun(t, env, answer{keepInSync, "claude-code,codex,opencode"})
+	firstRun(t, env)
 	if err := os.WriteFile(dotfiles, []byte(strings.Replace(dotfilesServers, "--verbose", "--quiet", 1)), 0o644); err != nil {
 		t.Fatal(err)
 	}

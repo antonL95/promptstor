@@ -1,6 +1,7 @@
 package doctor
 
 import (
+	"cmp"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -12,8 +13,6 @@ import (
 
 const (
 	questionPrimary   = "Which tool is your primary? Its version wins when tools disagree."
-	questionTools     = "Which tools should PromptStor keep in sync?"
-	projectFilesOnly  = " (project files only)"
 	noToolsDetected   = "No supported agent was found on this machine. Nothing to do.\n"
 	errUnknownPrimary = "primary tool %q is not installed"
 	errUnknownTool    = "tool %q is not installed"
@@ -110,38 +109,26 @@ func (d *doctor) ownAreas(found []detected) map[string][]string {
 	return own
 }
 
-func (d *doctor) chooseTools(found []detected, primary string) ([]string, error) {
-	installed := installedTools(found)
-	var tools []string
+func (d *doctor) selectTools(installed []string, primary string) ([]string, error) {
+	tools := installed
 	if len(d.opt.Tools) > 0 {
+		tools = nil
 		for _, tool := range d.opt.Tools {
 			if !slices.Contains(installed, tool) && tool != adapter.Cursor {
 				return nil, fmt.Errorf(errUnknownTool, tool)
 			}
 			tools = append(tools, tool)
 		}
-	} else {
-		options := slices.Clone(installed)
-		labels := slices.Clone(installed)
-		if !slices.Contains(installed, adapter.Cursor) && slices.ContainsFunc(found, func(t detected) bool { return t.a.ID() == adapter.Cursor }) {
-			options = append(options, adapter.Cursor)
-			labels = append(labels, adapter.Cursor+projectFilesOnly)
-		}
-		var defs []int
-		for i := range installed {
-			defs = append(defs, i)
-		}
-		picked, err := d.p.MultiSelect(questionTools, labels, defs)
-		if err != nil {
-			return nil, err
-		}
-		for _, at := range picked {
-			tools = append(tools, options[at])
-		}
 	}
-	if !slices.Contains(tools, primary) {
-		tools = append(tools, primary)
-	}
+	tools = append(slices.Clone(tools), primary)
 	slices.Sort(tools)
 	return slices.Compact(tools), nil
+}
+
+func ranked(selected []string, primary string, counts map[string]int) []string {
+	others := slices.DeleteFunc(slices.Clone(selected), func(tool string) bool { return tool == primary })
+	slices.SortStableFunc(others, func(a, b string) int {
+		return cmp.Or(cmp.Compare(counts[b], counts[a]), cmp.Compare(preferenceRank(a), preferenceRank(b)))
+	})
+	return append([]string{primary}, others...)
 }

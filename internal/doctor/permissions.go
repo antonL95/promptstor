@@ -9,19 +9,22 @@ import (
 )
 
 const (
-	questionShareDenies = "Share the denies (%s) with %s?"
-	permissionsFrom     = "Permissions from %s"
-	patternCommand      = "command"
-	patternPath         = "path"
-	patternServer       = "allowed MCP server"
+	permissionsFrom    = "Permissions from %s"
+	allowedServersFrom = "Allowed MCP servers from %s"
+	patternCommand     = "command"
+	patternPath        = "path"
+	patternServer      = "allowed MCP server"
 )
 
 type pattern struct{ field, value string }
 
 func (p pattern) String() string { return p.field + " " + p.value }
 
+func (p pattern) allows() bool { return p.field == patternServer }
+
 type denyGroup struct {
 	tools    []string
+	allows   bool
 	patterns []pattern
 	source   string
 	tool     string
@@ -55,7 +58,7 @@ func portablePatterns(p *library.PortablePermission) []pattern {
 	return out
 }
 
-func (d *doctor) pullPortable(s scopeImports, selected []string) ([]*candidate, error) {
+func pullPortable(s scopeImports, selected []string) []*candidate {
 	holders := map[pattern][]string{}
 	sources := map[pattern][2]string{}
 	var order []pattern
@@ -77,11 +80,12 @@ func (d *doctor) pullPortable(s scopeImports, selected []string) ([]*candidate, 
 	}
 	var out []*candidate
 	for _, g := range groupPatterns(order, holders, sources) {
-		name := fmt.Sprintf(permissionsFrom, strings.Join(g.tools, ", "))
-		sources := slices.Clone(g.tools)
-		if err := d.shareDenies(g, selected); err != nil {
-			return nil, err
+		format := permissionsFrom
+		if g.allows {
+			format = allowedServersFrom
 		}
+		name := fmt.Sprintf(format, strings.Join(g.tools, ", "))
+		sources := slices.Clone(g.tools)
 		it := library.Item{
 			Kind:     library.KindPermission,
 			Name:     name,
@@ -93,43 +97,21 @@ func (d *doctor) pullPortable(s scopeImports, selected []string) ([]*candidate, 
 		c.sources = sources
 		out = append(out, c)
 	}
-	return out, nil
+	return out
 }
 
 func groupPatterns(order []pattern, holders map[pattern][]string, sources map[pattern][2]string) []*denyGroup {
 	var groups []*denyGroup
 	for _, p := range order {
 		tools := slices.Sorted(slices.Values(holders[p]))
-		at := slices.IndexFunc(groups, func(g *denyGroup) bool { return slices.Equal(g.tools, tools) })
+		at := slices.IndexFunc(groups, func(g *denyGroup) bool { return g.allows == p.allows() && slices.Equal(g.tools, tools) })
 		if at < 0 {
-			groups = append(groups, &denyGroup{tools: tools, source: sources[p][0], tool: sources[p][1]})
+			groups = append(groups, &denyGroup{tools: tools, allows: p.allows(), source: sources[p][0], tool: sources[p][1]})
 			at = len(groups) - 1
 		}
 		groups[at].patterns = append(groups[at].patterns, p)
 	}
 	return groups
-}
-
-func (d *doctor) shareDenies(g *denyGroup, selected []string) error {
-	var others []string
-	for _, tool := range selected {
-		if !slices.Contains(g.tools, tool) && d.supports(tool, library.KindPermission) {
-			others = append(others, tool)
-		}
-	}
-	if len(others) == 0 {
-		return nil
-	}
-	labels := make([]string, len(g.patterns))
-	for i, p := range g.patterns {
-		labels[i] = p.String()
-	}
-	ok, err := d.p.Confirm(fmt.Sprintf(questionShareDenies, strings.Join(labels, ", "), strings.Join(others, ", ")), true)
-	if err != nil || !ok {
-		return err
-	}
-	g.tools = slices.Sorted(slices.Values(append(g.tools, others...)))
-	return nil
 }
 
 func (g *denyGroup) portable() *library.PortablePermission {

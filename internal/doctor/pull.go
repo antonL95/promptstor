@@ -1,15 +1,12 @@
 package doctor
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/antonL95/promptstor/internal/adapter"
 	"github.com/antonL95/promptstor/internal/library"
 )
-
-const questionPull = "Pull %s %q from %s into the library? %s does not have it."
 
 type candidate struct {
 	it      library.Item
@@ -22,60 +19,21 @@ type candidate struct {
 
 func (c *candidate) kept() bool { return !c.drop }
 
-func (d *doctor) pull(scopes []scopeImports, primary string, selected []string) ([]*candidate, error) {
+func (d *doctor) pull(scopes []scopeImports, ranked, selected []string) []*candidate {
 	var all []*candidate
 	for _, s := range scopes {
 		var picked []*candidate
-		for _, it := range s.byTool[primary].Items {
-			it, ok := pullable(it, primary)
-			if !ok || covered(it, picked) {
-				continue
-			}
-			if d.onlyIn(s, it, primary, selected) {
-				placed, err := d.placeRule(&it, primary)
-				if err != nil {
-					return nil, err
-				}
-				if !placed {
-					continue
-				}
-			}
-			picked = append(picked, sourcedCandidate(it, primary, s.target))
-		}
-		for _, tool := range selected {
-			if tool == primary {
-				continue
-			}
+		for _, tool := range ranked {
 			for _, it := range s.byTool[tool].Items {
 				it, ok := pullable(it, tool)
-				if !ok || covered(it, picked) {
-					continue
-				}
-				var err error
-				if d.onlyIn(s, it, tool, selected) {
-					ok, err = d.placeRule(&it, tool)
-				} else {
-					ok, err = d.p.Confirm(fmt.Sprintf(questionPull, it.Kind, it.Name, tool, primary), true)
-				}
-				if err != nil {
-					return nil, err
-				}
-				if ok {
+				if ok && !covered(it, picked) {
 					picked = append(picked, sourcedCandidate(it, tool, s.target))
 				}
 			}
 		}
-		shared, err := d.pullPerTool(s, selected)
-		if err != nil {
-			return nil, err
-		}
-		portable, err := d.pullPortable(s, selected)
-		if err != nil {
-			return nil, err
-		}
-		all = append(all, slices.Concat(picked, portable, shared)...)
+		all = append(all, slices.Concat(picked, pullPortable(s, selected), pullPerTool(s, selected))...)
 	}
-	return all, nil
+	return all
 }
 
 func pullable(it library.Item, tool string) (library.Item, bool) {

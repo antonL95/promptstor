@@ -54,47 +54,9 @@ func TestSandboxFirstRunKeepsMCPServersPerTool(t *testing.T) {
 	}
 }
 
-func TestSandboxFirstRunSharesAServerWhenAsked(t *testing.T) {
-	env := sandboxHome(t)
-	_, s := firstRun(t, env,
-		answer{`Share MCP server "tracker"`, "yes"},
-		answer{`Share MCP server "docs"`, "yes"},
-		answer{`Which version of MCP server "docs"`, "the codex version"},
-	)
-	if !s.wasAsked(`Which version of MCP server "docs" should antigravity, gemini-cli, opencode get?`) {
-		t.Errorf("doctor did not ask which docs version to share; asked %q", s.asked)
-	}
-	tracker, _ := libraryItem(t, env, library.KindMCP, "tracker")
-	if got := strings.Join(tracker.Targets.Include, ","); got != "antigravity,claude-code,codex,gemini-cli,opencode" {
-		t.Errorf("shared tracker targets %s", got)
-	}
-	for _, it := range libraryItems(t, env) {
-		if it.Kind != library.KindMCP || it.Name != "docs" {
-			continue
-		}
-		want := "claude-code"
-		if it.Native["claude-code"] == nil {
-			want = "antigravity,codex,gemini-cli,opencode"
-		}
-		if got := strings.Join(it.Targets.Include, ","); got != want {
-			t.Errorf("docs version targets %s, want %s", got, want)
-		}
-	}
-	if !strings.Contains(read(t, opencodeJSONC(env)), "example-tracker") {
-		t.Errorf("the shared tracker was not written to opencode")
-	}
-}
-
-func opencodeJSONC(env paths.Env) string {
-	return filepath.Join(env.Home, ".config", "opencode", "opencode.jsonc")
-}
-
 func TestSandboxFirstRunStoresOneItemPerVersion(t *testing.T) {
 	env := sandboxHome(t)
-	_, s := firstRun(t, env)
-	if !s.wasAsked(`Share MCP server "tracker"`) {
-		t.Errorf("doctor did not offer to share the Codex only server; asked %q", s.asked)
-	}
+	firstRun(t, env)
 	var docs []library.Item
 	for _, it := range libraryItems(t, env) {
 		if it.Kind == library.KindMCP && it.Name == "docs" {
@@ -152,24 +114,31 @@ func TestSandboxFirstRunWritesEachPermissionOnce(t *testing.T) {
 	if len(keychain) != 1 {
 		t.Fatalf("the Keychain deny is stored in %d permission items, want one", len(keychain))
 	}
-	for _, tool := range []string{"antigravity", "claude-code", "opencode"} {
+	for _, tool := range []string{"antigravity", "claude-code", "codex", "gemini-cli", "opencode"} {
 		if !slices.Contains(keychain[0].Targets.Include, tool) {
 			t.Errorf("the Keychain deny targets %v, which lacks %s", keychain[0].Targets.Include, tool)
 		}
 	}
 }
 
-func TestSandboxFirstRunAsksToShareADeny(t *testing.T) {
+func TestSandboxFirstRunSharesDeniesAndKeepsAllows(t *testing.T) {
 	env := sandboxHome(t)
-	_, s := firstRun(t, env, answer{"Share the denies", "no"})
-	if !s.wasAsked("Share the denies (path ~/Library/Keychains/**) with codex, gemini-cli?") {
-		t.Errorf("doctor did not ask to share the Keychain deny; asked %q", s.asked)
+	_, s := firstRun(t, env)
+	if s.wasAsked("Share") {
+		t.Errorf("doctor asked to share; asked %q", s.asked)
 	}
 	for _, it := range libraryItems(t, env) {
-		if it.Kind == library.KindPermission && it.Portable != nil && slices.Contains(it.Portable.DenyPaths, "~/Library/Keychains/**") {
-			if got := strings.Join(it.Targets.Include, ","); got != "antigravity,claude-code,opencode" {
-				t.Errorf("an unshared deny targets %s", got)
+		if it.Kind != library.KindPermission {
+			continue
+		}
+		got := strings.Join(it.Targets.Include, ",")
+		switch {
+		case it.Portable != nil && len(it.Portable.DenyCommands)+len(it.Portable.DenyPaths) > 0 && len(it.Portable.AllowMCPServers) == 0:
+			if got != "antigravity,claude-code,codex,gemini-cli,opencode" {
+				t.Errorf("deny %q targets %s, want every agent", it.Name, got)
 			}
+		case len(it.Targets.Include) != 1:
+			t.Errorf("allow %q targets %s, want its own agent", it.Name, got)
 		}
 	}
 }
@@ -196,7 +165,8 @@ func TestSandboxUndoEverythingRemovesTheGeminiPolicyFile(t *testing.T) {
 	env.StateHome = filepath.Join(t.TempDir(), "state")
 	own := filepath.Join(env.ConfigHome, "promptstor")
 	before := testenv.TreeHashWithout(t, env.Home, own)
-	out, _ := firstRun(t, env, answer{"Share the denies (path", "no"})
+	out, _ := firstRun(t, env)
+	run(t, env, &script{answers: []answer{{acknowledge, "yes"}, {syncNow, "yes"}}}, doctor.Options{})
 	policy := filepath.Join(env.Home, ".gemini", "policies", "promptstor.toml")
 	if !exists(policy) {
 		t.Fatalf("the first run did not create %s\n%s", policy, out)
@@ -232,35 +202,32 @@ func ackRequired(t *testing.T, env paths.Env) map[string]bool {
 
 func TestImportedDenyIsAcknowledgedForItsSourceTool(t *testing.T) {
 	env := sandboxHome(t)
-	firstRun(t, env, answer{"Share the denies", "no"})
-	if got := ackRequired(t, env); len(got) != 0 {
-		t.Errorf("denies imported from a tool's own config wait for an acknowledgement there: %v", got)
+	firstRun(t, env)
+	got := ackRequired(t, env)
+	for _, source := range []string{"antigravity", "claude-code", "opencode"} {
+		if got[source+" Permissions from antigravity, claude-code, opencode"] {
+			t.Errorf("the deny waits for an acknowledgement in %s, which it came from", source)
+		}
 	}
-	out, code := run(t, env, &script{}, doctor.Options{Check: true})
-	if code != 0 {
-		t.Errorf("doctor --check after the sandbox first run exits %d:\n%s", code, out)
+	if got["claude-code Permissions from claude-code"] {
+		t.Error("the claude-code deny waits for an acknowledgement in claude-code")
 	}
 }
 
-func TestNewDenyInPartialToolStillNeedsAck(t *testing.T) {
+func TestSharedDenyStillNeedsAckInTheNewAgents(t *testing.T) {
 	env := sandboxHome(t)
-	firstRun(t, env, answer{"Share the denies (path", "yes"}, answer{"Share the denies (command", "no"})
+	firstRun(t, env)
 	got := ackRequired(t, env)
 	for _, want := range []string{"codex Permissions from antigravity, claude-code, opencode", "gemini-cli Permissions from antigravity, claude-code, opencode"} {
 		if !got[want] {
 			t.Errorf("no acknowledgement asked for %s; asked for %v", want, got)
 		}
 	}
-	for _, source := range []string{"antigravity", "opencode"} {
-		if got[source+" Permissions from antigravity, claude-code, opencode"] {
-			t.Errorf("the deny waits for an acknowledgement in %s, which it came from", source)
-		}
-	}
 }
 
 func TestImportedDenyAckLapsesWhenTheItemChanges(t *testing.T) {
 	env := sandboxHome(t)
-	firstRun(t, env, answer{"Share the denies", "no"})
+	firstRun(t, env)
 	for _, it := range libraryItems(t, env) {
 		if it.Kind == library.KindPermission && it.Portable != nil && slices.Contains(it.Portable.DenyPaths, "~/Library/Keychains/**") {
 			it.Portable.DenyPaths = append(it.Portable.DenyPaths, "~/.example-secrets/**")
