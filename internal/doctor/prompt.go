@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,6 +18,14 @@ var (
 	ErrCancelled  = errors.New("cancelled")
 	errNoTerminal = errors.New("doctor needs a terminal or --yes")
 )
+
+type Signalled struct {
+	Signal os.Signal
+}
+
+func (s Signalled) Error() string { return fmt.Sprintf("%v by signal: %v", ErrCancelled, s.Signal) }
+
+func (s Signalled) Unwrap() error { return ErrCancelled }
 
 type Terminal interface {
 	Size() (cols, rows int, err error)

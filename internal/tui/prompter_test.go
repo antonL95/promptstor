@@ -299,10 +299,10 @@ func (r *signalled) Read([]byte) (int, error) {
 	return 0, io.EOF
 }
 
-func TestHangupDuringAPromptCancels(t *testing.T) {
-	if signal.Ignored(syscall.SIGHUP) {
-		t.Skip("SIGHUP is ignored here")
-	}
+const signalRounds = 25
+
+func signalAPrompt(t *testing.T, sig syscall.Signal) error {
+	t.Helper()
 	in := &signalled{reading: make(chan struct{}), done: make(chan struct{})}
 	t.Cleanup(func() { close(in.done) })
 	p := New(in, io.Discard, &fakeTerm{}, env(nil))
@@ -317,17 +317,122 @@ func TestHangupDuringAPromptCancels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := self.Signal(syscall.SIGHUP); err != nil {
+	if err := self.Signal(sig); err != nil {
 		t.Fatal(err)
 	}
 
 	select {
 	case err := <-answered:
-		if !errors.Is(err, doctor.ErrCancelled) {
-			t.Fatalf("err = %v; want ErrCancelled", err)
-		}
+		return err
 	case <-time.After(5 * time.Second):
-		t.Fatal("the prompt did not end on SIGHUP")
+		t.Fatalf("the prompt did not end on %v", sig)
+		return nil
+	}
+}
+
+func TestSignalDuringAPromptCancelsAndNamesTheSignal(t *testing.T) {
+	for _, sig := range []syscall.Signal{syscall.SIGTERM, syscall.SIGHUP} {
+		t.Run(sig.String(), func(t *testing.T) {
+			if signal.Ignored(sig) {
+				t.Skip("the signal is ignored here")
+			}
+			for range signalRounds {
+				err := signalAPrompt(t, sig)
+
+				var got doctor.Signalled
+				if !errors.Is(err, doctor.ErrCancelled) || !errors.As(err, &got) || got.Signal != sig {
+					t.Fatalf("err = %v; want a cancel carrying %v", err, sig)
+				}
+			}
+		})
+	}
+}
+
+func TestInterruptSignalIsAPlainCancel(t *testing.T) {
+	if signal.Ignored(syscall.SIGINT) {
+		t.Skip("the signal is ignored here")
+	}
+	for range signalRounds {
+		err := signalAPrompt(t, syscall.SIGINT)
+
+		var got doctor.Signalled
+		if !errors.Is(err, doctor.ErrCancelled) || errors.As(err, &got) {
+			t.Fatalf("err = %v; want a plain cancel", err)
+		}
+	}
+}
+
+func TestKeyCancelsCarryNoSignal(t *testing.T) {
+	for name, press := range map[string]string{"ctrl c": ctrlC, "esc": esc} {
+		t.Run(name, func(t *testing.T) {
+			p, _ := prompter(t, nil, press)
+			_, err := p.Confirm("Write?", true)
+			var got doctor.Signalled
+			if !errors.Is(err, doctor.ErrCancelled) || errors.As(err, &got) {
+				t.Fatalf("err = %v; want a plain cancel", err)
+			}
+		})
+	}
+}
+
+const (
+	backgroundQuery = "\x1b]11;?"
+	lightReply      = "\x1b]11;rgb:ffff/ffff/ffff\x07"
+	darkReply       = "\x1b]11;rgb:0000/0000/0000\x07"
+)
+
+func TestBackgroundIsAskedInsideThePrompt(t *testing.T) {
+	for name, c := range map[string]struct {
+		reply string
+		dark  bool
+	}{"light": {lightReply, false}, "dark": {darkReply, true}} {
+		t.Run(name, func(t *testing.T) {
+			p, out := prompter(t, nil, c.reply, enter)
+			p.profile = colorprofile.TrueColor
+
+			if _, err := p.Confirm("Write?", true); err != nil {
+				t.Fatal(err)
+			}
+
+			if !strings.Contains(out.String(), backgroundQuery) {
+				t.Errorf("the prompt never asked for the background: %q", out.String())
+			}
+			if !p.backgroundKnown || p.dark != c.dark {
+				t.Errorf("known %v, dark %v; want true, %v", p.backgroundKnown, p.dark, c.dark)
+			}
+		})
+	}
+}
+
+func TestKeysTypedBeforeTheBackgroundReplyAreNotLost(t *testing.T) {
+	p, _ := prompter(t, nil, down+enter)
+	p.profile = colorprofile.TrueColor
+	got, err := p.Select("Pick one", []string{"a", "b"}, 0)
+	if err != nil || got != 1 {
+		t.Fatalf("Select = %d, %v; want 1", got, err)
+	}
+}
+
+func TestBackgroundIsNotAskedWhenItCannotMatter(t *testing.T) {
+	for name, c := range map[string]struct {
+		vars    map[string]string
+		profile colorprofile.Profile
+	}{
+		"COLORFGBG answers": {vars: map[string]string{"COLORFGBG": "0;15"}, profile: colorprofile.TrueColor},
+		"no colour":         {profile: colorprofile.ASCII},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p, out := prompter(t, c.vars, enter)
+			p.profile = c.profile
+
+			if _, err := p.Confirm("Write?", true); err != nil {
+				t.Fatal(err)
+			}
+
+			if strings.Contains(out.String(), backgroundQuery) {
+				t.Errorf("asked anyway: %q", out.String())
+			}
+		})
 	}
 }
 
@@ -349,8 +454,8 @@ func TestBackgroundIsTakenFromTheEnvironment(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.colorFGBG, func(t *testing.T) {
 			p := New(strings.NewReader(""), io.Discard, &fakeTerm{}, env(map[string]string{"COLORFGBG": c.colorFGBG}))
-			if p.asked != c.known || p.dark != c.dark {
-				t.Errorf("known %v, dark %v; want %v, %v", p.asked, p.dark, c.known, c.dark)
+			if p.backgroundKnown != c.known || p.dark != c.dark {
+				t.Errorf("known %v, dark %v; want %v, %v", p.backgroundKnown, p.dark, c.known, c.dark)
 			}
 		})
 	}

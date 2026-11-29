@@ -3,8 +3,13 @@ package cli
 import (
 	"errors"
 	"io"
+	"os"
+	"os/signal"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/antonL95/promptstor/internal/doctor"
 	"github.com/antonL95/promptstor/internal/testenv"
@@ -99,6 +104,65 @@ func TestDoctorUsesLinePrompterWhenStdoutIsPiped(t *testing.T) {
 
 	if !strings.Contains(out, "  1) ") || !strings.Contains(out, "choose [") {
 		t.Errorf("no line prompt (%v):\n%s", err, out)
+	}
+}
+
+type waitingInput struct {
+	reading chan struct{}
+	once    sync.Once
+	done    chan struct{}
+}
+
+func (r *waitingInput) Read([]byte) (int, error) {
+	r.once.Do(func() { close(r.reading) })
+	<-r.done
+	return 0, io.EOF
+}
+
+func TestDoctorKilledAtAPromptReportsTheSignalAndWritesNothing(t *testing.T) {
+	for _, sig := range []syscall.Signal{syscall.SIGTERM, syscall.SIGHUP} {
+		t.Run(sig.String(), func(t *testing.T) {
+			if signal.Ignored(sig) {
+				t.Skip("the signal is ignored here")
+			}
+			in := &waitingInput{reading: make(chan struct{}), done: make(chan struct{})}
+			t.Cleanup(func() { close(in.done) })
+			d := terminalDeps(t, "")
+			d.Stdin = in
+			var stderr strings.Builder
+			d.Stderr = &stderr
+			before := testenv.TreeHash(t, d.Env.Home)
+			finished := make(chan error, 1)
+
+			go func() {
+				_, err := run(t, d, "doctor")
+				finished <- err
+			}()
+			<-in.reading
+			self, err := os.FindProcess(os.Getpid())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := self.Signal(sig); err != nil {
+				t.Fatal(err)
+			}
+
+			select {
+			case err = <-finished:
+			case <-time.After(10 * time.Second):
+				t.Fatal("doctor did not end on the signal")
+			}
+			var got doctor.Signalled
+			if !errors.As(err, &got) || got.Signal != sig {
+				t.Fatalf("error %v, want it to carry %v", err, sig)
+			}
+			if stderr.Len() != 0 {
+				t.Errorf("stderr: %s", stderr.String())
+			}
+			if testenv.TreeHash(t, d.Env.Home) != before {
+				t.Error("a killed doctor wrote to the home")
+			}
+		})
 	}
 }
 

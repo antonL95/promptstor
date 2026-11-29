@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -33,11 +32,7 @@ func main() {
 		Term:   promptTerminal(),
 	})
 	if err := root.Execute(); err != nil {
-		var exit cli.ExitCode
-		if errors.As(err, &exit) {
-			os.Exit(int(exit))
-		}
-		os.Exit(1)
+		os.Exit(exitStatus(err, raiseAgain))
 	}
 }
 

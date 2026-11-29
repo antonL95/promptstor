@@ -33,13 +33,13 @@ const (
 )
 
 type Prompter struct {
-	in      io.Reader
-	out     io.Writer
-	term    doctor.Terminal
-	environ []string
-	profile colorprofile.Profile
-	dark    bool
-	asked   bool
+	in              io.Reader
+	out             io.Writer
+	term            doctor.Terminal
+	environ         []string
+	profile         colorprofile.Profile
+	dark            bool
+	backgroundKnown bool
 }
 
 func New(in io.Reader, out io.Writer, term doctor.Terminal, getenv func(string) string) *Prompter {
@@ -54,13 +54,13 @@ func New(in io.Reader, out io.Writer, term doctor.Terminal, getenv func(string) 
 	}
 	dark, known := darkFromColorFGBG(getenv("COLORFGBG"))
 	return &Prompter{
-		in:      in,
-		out:     out,
-		term:    term,
-		environ: environ,
-		profile: limitProfile(colorprofile.Detect(out, environ), getenv),
-		dark:    dark || !known,
-		asked:   known,
+		in:              in,
+		out:             out,
+		term:            term,
+		environ:         environ,
+		profile:         limitProfile(colorprofile.Detect(out, environ), getenv),
+		dark:            dark || !known,
+		backgroundKnown: known,
 	}
 }
 
@@ -275,11 +275,12 @@ func (p *Prompter) screen(group *huh.Group, theme huh.Theme, keys *huh.KeyMap) *
 	s := newScreen(group, theme, keys, p.width())
 	s.styles = p.styles
 	s.padded = p.coloured
+	s.asksBackground = p.coloured() && !p.backgroundKnown
+	s.learnBackground = p.learnBackground
 	return s
 }
 
 func (p *Prompter) run(q string, s *screen) error {
-	p.detectBackground()
 	cols, rows := p.size()
 	program := tea.NewProgram(s,
 		tea.WithInput(p.in),
@@ -287,14 +288,15 @@ func (p *Prompter) run(q string, s *screen) error {
 		tea.WithEnvironment(p.environ),
 		tea.WithColorProfile(max(p.profile, colorprofile.ASCII)),
 		tea.WithWindowSize(cols, rows),
+		tea.WithoutSignalHandler(),
 	)
-	hungUp := quitOnHangup(program.Quit)
+	caught := quitOnSignal(program.Quit)
 	_, err := program.Run()
-	if hungUp() {
-		return doctor.ErrCancelled
-	}
+	sig := caught()
 	switch {
-	case s.form.State == huh.StateAborted || errors.Is(err, tea.ErrInterrupted):
+	case sig != nil && sig != os.Interrupt:
+		return doctor.Signalled{Signal: sig}
+	case sig == os.Interrupt || s.form.State == huh.StateAborted || errors.Is(err, tea.ErrInterrupted):
 		p.print(p.styles().gray.Render("cancelled") + "\n")
 		return doctor.ErrCancelled
 	case err != nil:
@@ -305,16 +307,12 @@ func (p *Prompter) run(q string, s *screen) error {
 	return nil
 }
 
-func (p *Prompter) detectBackground() {
-	if p.asked || !p.coloured() {
+func (p *Prompter) learnBackground(dark bool) {
+	if p.backgroundKnown {
 		return
 	}
-	p.asked = true
-	in, inIsFile := p.in.(*os.File)
-	out, outIsFile := p.out.(*os.File)
-	if inIsFile && outIsFile {
-		p.dark = lipgloss.HasDarkBackground(in, out)
-	}
+	p.dark = dark
+	p.backgroundKnown = true
 }
 
 func (p *Prompter) print(s string) {

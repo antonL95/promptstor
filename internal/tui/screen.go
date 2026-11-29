@@ -33,6 +33,9 @@ type screen struct {
 	reselect   func()
 	details    func() []string
 	detailRows int
+
+	asksBackground  bool
+	learnBackground func(dark bool)
 }
 
 func newScreen(group *huh.Group, theme huh.Theme, keys *huh.KeyMap, columns int) *screen {
@@ -43,10 +46,17 @@ func newScreen(group *huh.Group, theme huh.Theme, keys *huh.KeyMap, columns int)
 	return &screen{form: form, keys: keys, columns: columns}
 }
 
-func (s *screen) Init() tea.Cmd { return s.form.Init() }
+func (s *screen) Init() tea.Cmd {
+	if s.asksBackground {
+		return tea.Batch(tea.RequestBackgroundColor, s.form.Init())
+	}
+	return s.form.Init()
+}
 
 func (s *screen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch m := msg.(type) {
+	case tea.BackgroundColorMsg:
+		s.learnBackground(m.IsDark())
 	case tea.WindowSizeMsg:
 		m.Height = max(m.Height-chipRows-s.detailRows, minFormRows)
 		msg = m

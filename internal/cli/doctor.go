@@ -50,6 +50,10 @@ func newDoctorCommand(d Deps) *cobra.Command {
 			code, err := doctor.Run(e, p, cmd.OutOrStdout(), opt)
 			if errors.Is(err, doctor.ErrCancelled) {
 				cmd.SilenceErrors = true
+				var signalled doctor.Signalled
+				if errors.As(err, &signalled) {
+					return errors.Join(signalled, ExitCode(exitCancelled))
+				}
 				return ExitCode(exitCancelled)
 			}
 			if err != nil && opt.Check {
