@@ -135,6 +135,15 @@ func TestResultLeavesOutWhatItHasNot(t *testing.T) {
 	}
 }
 
+func TestResultWithNothingSharedDrawsNoAgents(t *testing.T) {
+	shown := shownResult(t, 80, doctor.ResultView{Headline: "Done. Nothing is shared yet.", Snapshot: resultSnapshot})
+
+	want := "\n✓ Done. Nothing is shared yet.\n\n  UNDO    promptstor restore " + resultSnapshot + "\n DETAILS  promptstor status\n"
+	if shown != want {
+		t.Errorf("result %q, want %q", shown, want)
+	}
+}
+
 func TestResultWidth60KeepsTheBranchAndTheWords(t *testing.T) {
 	shown := shownResult(t, 60, maintainerResult())
 

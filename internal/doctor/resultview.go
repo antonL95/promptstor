@@ -39,8 +39,12 @@ func resultView(c *firstRunChoices, synced engine.Plan, snapshot string) ResultV
 		Problems:   problemLines(c, synced),
 		CodexHooks: changedCodexHooks(synced),
 	}
-	if len(c.tools) < 2 || len(r.full(c)) < 2 {
+	someGotNothing := slices.ContainsFunc(c.tools, func(tool string) bool { return !r.agents[tool] })
+	if len(c.tools) < 2 || len(r.full(c)) < 2 || someGotNothing {
 		v.Headline = doneText(c, r)
+	}
+	if len(c.tools) > 1 && len(r.counted) == 0 {
+		return v
 	}
 	tools := byPreference(c.tools)
 	slices.SortStableFunc(tools, func(a, b string) int { return boolRank(a != c.primary) - boolRank(b != c.primary) })
@@ -53,7 +57,7 @@ func resultView(c *firstRunChoices, synced engine.Plan, snapshot string) ResultV
 func (r sharedResult) resultAgent(c *firstRunChoices, synced engine.Plan, got deliveries, tool string) ResultAgent {
 	a := ResultAgent{Name: agentName(tool), Primary: tool == c.primary}
 	var notes []string
-	if len(c.tools) > 1 && len(r.counted) > 0 {
+	if len(c.tools) > 1 {
 		switch received := r.got[tool]; {
 		case received == nil:
 			a.Partial, a.Got = true, viewNothing

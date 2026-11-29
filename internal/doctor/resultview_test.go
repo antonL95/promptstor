@@ -191,10 +191,8 @@ func TestResultViewClaimsNoSharingThatDidNotHappen(t *testing.T) {
 		if v.Headline != "Done. Nothing is shared yet." {
 			t.Errorf("headline %q", v.Headline)
 		}
-		for _, a := range v.Agents {
-			if a.Got != "" {
-				t.Errorf("%+v", a)
-			}
+		if len(v.Agents) != 0 {
+			t.Errorf("agents that received nothing are listed: %+v", v.Agents)
 		}
 	})
 	t.Run("no two agents got everything", func(t *testing.T) {
@@ -221,8 +219,8 @@ func TestResultViewClaimsNoSharingThatDidNotHappen(t *testing.T) {
 		if got := agentNamed(t, v, "Gemini CLI"); got != want {
 			t.Errorf("got %+v, want %+v", got, want)
 		}
-		if v.Headline != "" {
-			t.Errorf("headline %q", v.Headline)
+		if want := "Done. Claude Code and Codex now share 1 rule."; v.Headline != want {
+			t.Errorf("headline %q, want %q", v.Headline, want)
 		}
 	})
 }
