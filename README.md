@@ -24,19 +24,86 @@ Move `promptstor` to a permanent folder on your `PATH` before the first run. Edi
 
 ## First run
 
-Start with a dry run. It asks the same questions and shows what would change, and it writes nothing.
+After the first run, the rules and skills of one agent are available in the others. Start with a dry run. It asks which agent you use most, shows the summary and stops without writing anything.
 
 ```sh
 promptstor doctor --dry-run
 ```
 
-When the preview looks right, run it for real.
+When the summary looks right, run it for real.
 
 ```sh
 promptstor doctor
 ```
 
-The first run finds your installed tools and asks which one is primary (its version wins when tools disagree). Every installed tool is kept in sync unless you pass `--tools`. Rules, skills, commands and denies are shared with every tool; MCP servers, hooks and allows stay with the tool they came from. An original file a tool already loads is never deleted, and that tool keeps loading it. It takes a snapshot before it changes anything, shows a preview and asks before applying it. Add `--project <dir>` to include a repository.
+### 1. Choose your primary agent
+
+PromptStor lists the coding agents it found. Pick the one you use most with the arrow keys and Enter. Its version wins when agents disagree. The cursor starts on the agent with the most items.
+
+### 2. Read one summary
+
+```
+Here is what PromptStor will do:
+
+  Share with every agent     18 rules, 21 skills, 3 commands, 2 denies
+  Keep with their agent      9 MCP servers, 4 hooks
+  Different between agents   6 items, Codex's version replaces the others
+  Left alone                 12 items in files managed elsewhere (symlinks)
+
+  Also: edit guards on, PromptStor MCP server added to every agent.
+  Everything is backed up first. Undo with one command.
+
+  > Apply
+    Change what is shared
+    Review the 6 differences
+    Cancel
+```
+
+- **Share with every agent** covers rules, skills, commands, subagents and denies, including those that only one agent has.
+- **Keep with their agent** covers MCP servers, hooks and allows. They stay with the agent they came from.
+- **Different between agents** counts items that share a name but not their content. The primary agent's version replaces the others, including files that PromptStor did not create. When the primary agent does not have the item, the version from the agent with the most items wins. Symlinked copies are never replaced.
+- **Left alone** counts items in symlinked files. PromptStor does not write through a symlink.
+
+The summary can also carry short notes, for example what an agent cannot use, which copies an agent keeps for itself, and how many files are replaced or rules moved. Rules written directly in a tool's rules file are moved into PromptStor's managed section. Import lines and the files they point to stay as they are. Any other original file that a tool already loads and that is not replaced is never deleted, and that tool keeps loading it.
+
+**Change what is shared** opens one tick list for agents and then one for each kind of item. Space ticks, `a` ticks or clears everything and Enter confirms. **Review the differences** shows each difference with a short diff, and left and right choose which agent's version wins. Cancel, Esc or Ctrl+C exits with code 130, and nothing has been written.
+
+### 3. Apply
+
+PromptStor takes a snapshot, writes the library and syncs every agent. The result looks like this.
+
+```
+Done. Claude Code, Codex and opencode now share 18 rules, 21 skills, 3
+commands and 2 denies.
+
+Try it: ask Claude Code "what are my rules for local development?"
+Undo everything: promptstor restore <snapshot>
+Details: promptstor status
+```
+
+An agent that did not receive everything is named with what it got. Anything that still needs you is listed at the end.
+
+### Options
+
+- `--primary <agent>` and `--tools <agents>` answer the choice of agents in advance. Every installed agent is synced unless you pass `--tools`.
+- `--project <dir>` includes a repository.
+- `--yes` takes the agent with the most items as primary, prints the summary and applies it. Without a terminal, doctor needs `--yes`.
+- `--details` also prints the table of detected tools, how the tools differ and every file written. Together with `--dry-run` it prints a preview of every change.
+- `--json` together with `--yes` or `--dry-run` prints one JSON document with the tools, the differences, the planned and blocked files and the unsupported items. `summary` holds the counts of `shared` and `kept` items by kind, plus `different` and `left_alone`. `denies` lists each shared deny with `acknowledged`, the agents it is acknowledged for.
+
+### Rules files that are managed elsewhere
+
+When the rules file of Claude Code, Gemini CLI or opencode is a symlink or listed as external, PromptStor does not touch it. It writes the shared rules to a `promptstor.md` file that it owns.
+
+| Agent | File PromptStor writes | How the agent finds it |
+|-------|------------------------|------------------------|
+| Claude Code | `~/.claude/rules/promptstor.md` | Claude Code loads every file in that folder |
+| Gemini CLI | `~/.gemini/promptstor.md` | Listed under `context.fileName` in `~/.gemini/settings.json` |
+| opencode | `~/.config/opencode/promptstor.md` | Listed under `instructions` in `opencode.jsonc` |
+
+When PromptStor cannot write one of these, for example because the settings file is a symlink too, the agent gets no shared rules and the reason names what to change. A skills folder that is itself a symlink is not written either.
+
+If PromptStor's section is still in the rules file (for example after you moved that file into a dotfiles repository), the side file waits until you remove the section there and run `promptstor sync`.
 
 ## Day to day
 
@@ -47,10 +114,10 @@ Edit items in `~/.config/promptstor/library/` (see [library format](docs/library
 | `promptstor sync --dry-run` | Print the changes without writing them |
 | `promptstor sync` | Write the library into every selected tool |
 | `promptstor sync --project <dir>` | Also sync a repository |
-| `promptstor doctor` | Report drift and ask how to resolve it. On the first run, `--json` together with `--yes` or `--dry-run` prints the setup plan as one JSON document. |
+| `promptstor doctor` | Report drift and ask how to resolve it |
 | `promptstor doctor --check` | Report drift without asking. Exit code 0 is clean, 1 is drift, 2 is an error. Add `--json` for JSON. |
 | `promptstor external list` | Show the files another tool or script writes. Also `external add <path>` and `external remove <path>`. |
-| `promptstor status` | Show the last check, the library hash and the selected tools |
+| `promptstor status` | Show the last check, the library hash, the selected tools and what each file needs (see below) |
 | `promptstor check --ci` | In a repository, compare the committed files with `.promptstor/` (see [CI check](docs/ci.md)) |
 | `promptstor restore --list` | List snapshots, newest first |
 | `promptstor restore <snapshot>` | Put files back the way a snapshot recorded them |
@@ -59,7 +126,24 @@ Edit items in `~/.config/promptstor/library/` (see [library format](docs/library
 | `promptstor adapters` | List the supported tools (see [adapter reference](docs/adapters.md)) |
 | `promptstor version` | Print the version |
 
-The first run offers to register the MCP server in your tools, so an agent can list, search, read, change and remove items and ask for the drift report. A change to the personal layer is synced at once. A change to a project becomes a git branch for you to review.
+The first run registers the MCP server in your tools, so an agent can list, search, read, change and remove items and ask for the drift report. A change to the personal layer is synced at once. A change to a project becomes a git branch for you to review.
+
+`promptstor status` also lists, under `agents and files`:
+
+- files that are blocked for a reason other than a symlink or the external list
+- copies that an agent keeps for itself instead of the library version
+- items that an agent cannot use or enforce, with the reason
+- files replaced on the first run, with the snapshot that holds the original
+
+### Drift that needs you
+
+`promptstor doctor --check` and the scheduled check report these among other kinds.
+
+| Kind | Meaning | Fix |
+|------|---------|-----|
+| `edited-by-hand` | A part that PromptStor manages was changed by hand | Run `promptstor doctor` and choose to keep the edit or to overwrite it |
+| `unenforced-deny` | A deny or an edit guard belongs in a symlinked or external file, so it is not in effect | Let PromptStor write the file (`promptstor sync --replace-symlink <path>` for a symlinked file, `promptstor external remove <path>` for an external one), or leave that agent out of the deny's targets in the library |
+| `left-behind` | PromptStor's earlier text or setting is still in a file that is now symlinked or external | Remove it where the file is managed, then run `promptstor sync` |
 
 ## Backups and restore
 
@@ -90,14 +174,12 @@ Snapshots keep your configuration files whole, including secrets already in them
 - **opencode** lets the last matching rule win, so a later rule of your own can allow what PromptStor denies. Creating `~/.config/opencode/AGENTS.md` also stops opencode from reading `~/.claude/CLAUDE.md` as a fallback.
 - **opencode** reads `opencode.json` and then `opencode.jsonc` and lets the later file win. PromptStor writes `opencode.jsonc` only, so it never copies a server that `opencode.json` (or a `.opencode` config in a project) already defines. An equal server is reported as `provided by` that file and is not drift. A different one is reported as a conflict naming the file, and you decide which version stays. Claude Code project servers that also exist in the local scope of `~/.claude.json` are treated the same way.
 - **Cursor** support is built from its documentation only and has not yet been checked against a real install.
-- A deny that a tool cannot fully enforce waits for your acknowledgement, which `promptstor doctor` asks for. In a repository, commit `.promptstor/acks.json` to acknowledge it for the team (see [CI check](docs/ci.md)).
-- MCP servers and hooks belong to the tool they were found in. On the first run, `promptstor doctor` imports them from every selected tool and targets each one at its source tools only. A server or hook that some tools lack is shared with them only when you say yes. When tools hold different versions of a same named server, each version stays with its own tool, and doctor asks which version to share. Settings PromptStor cannot represent, such as Claude Code's `headersHelper` or Codex's `startup_timeout_sec`, stay with the server and are written back to that tool unchanged. A tool that needs such a setting and cannot express it reports the server as unsupported.
-- A rule that only one tool has, such as a section of one tool's user rules file, is not shared on its own. Doctor asks for each one whether to share it with all selected tools, keep it only in that tool, or skip it. With `--yes` it stays only in the tool it came from.
-- A deny that several tools hold is stored once and targeted at those tools. Doctor asks whether to share a deny with the selected tools that lack it, and the default answer is yes. Allow rules in a tool's main settings file are your own configuration. Only approvals a tool writes for itself, such as Claude Code's `.claude/settings.local.json` and Codex's `rules/default.rules`, are reported as runtime grants.
+- A deny that a tool cannot fully enforce needs your acknowledgement. On the first run, applying acknowledges it for the agents that the summary names. Later, `promptstor doctor` asks. In a repository, commit `.promptstor/acks.json` to acknowledge it for the team (see [CI check](docs/ci.md)).
+- MCP servers and hooks belong to the tool they were found in. The first run targets each one at its source tools only, unless you tick it under **Change what is shared**. When tools hold different versions of a same named server, each version stays with its own tool, and only one of them can be shared. Settings PromptStor cannot represent, such as Claude Code's `headersHelper` or Codex's `startup_timeout_sec`, stay with the server and are written back to that tool unchanged. A tool that needs such a setting and cannot express it reports the server as unsupported.
+- A deny that several tools hold is stored once. Allow rules in a tool's main settings file are your own configuration. Only approvals a tool writes for itself, such as Claude Code's `.claude/settings.local.json` and Codex's `rules/default.rules`, are reported as runtime grants.
 - Personal and device items are never written into project files.
 - A hand edit inside a part of a file that PromptStor manages is never overwritten silently. `promptstor sync` blocks the whole file with `edited by hand`, writes nothing in it and exits 1, and `promptstor doctor --check` and the scheduled check report it as `edited-by-hand`. `promptstor doctor` asks for each such part whether to keep the hand edit (it is pulled into the library) or overwrite it with the library. With `--yes` the block stays. PromptStor warns about secrets it recognises, such as `NAME=value` assignments, `Bearer` tokens and secret named flags or headers, but not every token in plain prose. A hand edit that holds one is never kept in a project library, and at user scope it stays with the tool it came from.
 - Symlinked configuration is reported and left alone. `promptstor sync --replace-symlink <path>` replaces a symlinked file with a regular one and takes it over.
-- When the rules file of Claude Code, Gemini CLI or opencode is a symlink or listed as external, the shared rules go to a `promptstor.md` file that PromptStor owns, and the agent is pointed at it. If PromptStor's section is still in that rules file (for example after the file was moved into a dotfiles repository), the side file is not written until you remove the section there, and `promptstor doctor --check` reports it as `left-behind`.
 - `promptstor sync` skips symlinked files and files you marked as external without failing. It prints one line per reason with a count, and `--verbose` lists every skipped file. A skipped file that would carry a deny or an edit guard still fails, because the protection would not be in effect, and `promptstor doctor --check` reports it as `unenforced-deny`. Any other block, such as a conflict, a file PromptStor did not create or an unacknowledged deny, is printed in full and makes `sync` exit 1. `promptstor check --ci` compares a symlink whose target stays inside the repository through that target, and fails on one that leaves it, because CI cannot see the target (see [CI check](docs/ci.md)).
 - Some files are written by another tool or script, such as a dotfiles setup that generates `~/.codex/AGENTS.md`. List them with `promptstor external add <path>` after the first run. The list applies from the second run on, because the first run has no configuration to read it from. PromptStor never adopts, writes or deletes those files and reports them as `external` in every drift report. `promptstor external list` and `promptstor external remove <path>` show and shrink that list. A directory covers every file inside it.
 
