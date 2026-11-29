@@ -137,8 +137,8 @@ func TestReplacementsAreTheLosingFilesOnly(t *testing.T) {
 		t.Errorf("replacements %v, want %v", got, want)
 	}
 	for _, path := range want {
-		if !slices.Contains(s.adoption.adopt, path) {
-			t.Errorf("adopted %v lacks %s", s.adoption.adopt, path)
+		if !slices.Contains(s.adopted, path) {
+			t.Errorf("adopted %v lacks %s", s.adopted, path)
 		}
 	}
 	if skill := findChoice(t, c, library.KindSkill, "testing"); slices.Contains(skill.cand.it.Targets.Exclude, adapter.ClaudeCode) {

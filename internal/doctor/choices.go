@@ -65,11 +65,10 @@ func (d *doctor) decide(s *firstRunState) (*firstRunChoices, error) {
 	}
 	shareOneVersion(c.items)
 	keepSiblingVersions(c.items)
-	a, err := d.collectFiles(s.cands)
+	adopted, err := d.collectFiles(s.cands)
 	if err != nil {
 		return nil, err
 	}
-	s.adoption = a
 	for _, ch := range c.items {
 		if adoptable(ch.cand.it.Kind) {
 			if err := d.settleCopies(s, ch); err != nil {
@@ -81,7 +80,7 @@ func (d *doctor) decide(s *firstRunState) (*firstRunChoices, error) {
 			return nil, err
 		}
 	}
-	s.adoption.adopt = union(s.adoption.adopt, d.replacements(c))
+	s.adopted = union(adopted, d.replacements(c))
 	c.leftAlone = leftAlone(s, c)
 	return c, nil
 }

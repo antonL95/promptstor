@@ -24,7 +24,6 @@ type move struct {
 	path, root string
 	reader     string
 	rules      []moveRule
-	accepted   bool
 	before     []byte
 	after      []byte
 	mode       fs.FileMode
@@ -142,7 +141,6 @@ func targetMove(s scopeImports, path string, local []*candidate) *move {
 	if len(mv.rules) == 0 {
 		return nil
 	}
-	mv.accepted = true
 	return mv
 }
 
@@ -167,9 +165,6 @@ func (d *doctor) prepareMoves(moves []*move, requireStored bool) error {
 	ready := func(c *candidate) bool { return c.kept() && (c.stored || !requireStored) }
 	for _, m := range moves {
 		m.before, m.after = nil, nil
-		if !m.accepted {
-			continue
-		}
 		var rules []library.Item
 		for _, r := range m.rules {
 			if ready(r.owner) {
@@ -190,8 +185,8 @@ func (d *doctor) prepareMoves(moves []*move, requireStored bool) error {
 		after, err := mdrules.Remove(before, m.path, rules, removeOptions(m.reader))
 		if err != nil {
 			d.w.printf("cannot find the rules in %s (%v); its rules are not pulled\n", d.path(m.path), err)
-			m.accepted = false
 			dropFrom(m.path, m.rules)
+			m.rules = nil
 			continue
 		}
 		m.before, m.after, m.mode = before, after, info.Mode().Perm()

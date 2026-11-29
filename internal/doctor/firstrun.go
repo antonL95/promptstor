@@ -22,7 +22,7 @@ type firstRunState struct {
 	cands      []*candidate
 	choices    *firstRunChoices
 	moves      []*move
-	adoption   adoption
+	adopted    []string
 	snapshot   string
 	comparison []drift.Finding
 	plan       engine.Plan
@@ -179,7 +179,7 @@ func (d *doctor) writeLibrary(s *firstRunState) error {
 }
 
 func (s *firstRunState) configure() config.Config {
-	cfg := config.Config{Version: 1, Primary: s.primary, Tools: s.selected, Adopted: s.adoption.adopt, Replaced: s.choices.replacedFiles()}
+	cfg := config.Config{Version: 1, Primary: s.primary, Tools: s.selected, Adopted: s.adopted, Replaced: s.choices.replacedFiles()}
 	cfg.EditGuards, cfg.RegisterMCP = s.choices.guards, s.choices.registerMCP
 	return cfg
 }

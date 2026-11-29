@@ -25,10 +25,6 @@ const (
 	keptIdentical = "identical"
 )
 
-type adoption struct {
-	adopt []string
-}
-
 func handWritten(it library.Item) bool {
 	return it.Kind == library.KindRule && it.Source != "" && filepath.Base(filepath.Dir(it.Source)) != rulesDirName
 }
@@ -40,15 +36,15 @@ func scopeRoot(t adapter.Target) string {
 	return t.Env.Home
 }
 
-func (d *doctor) collectFiles(cands []*candidate) (adoption, error) {
-	var a adoption
+func (d *doctor) collectFiles(cands []*candidate) ([]string, error) {
+	var adopted []string
 	for _, c := range keptCandidates(cands) {
 		if !adoptable(c.it.Kind) || c.it.Source == "" {
 			continue
 		}
 		units, _, err := d.exportFor(c, c.tool)
 		if err != nil {
-			return adoption{}, err
+			return nil, err
 		}
 		if loadsElsewhere(c.it, units) {
 			c.keepsOriginalFor(c.tool, originReason(c.it))
@@ -58,13 +54,13 @@ func (d *doctor) collectFiles(cands []*candidate) (adoption, error) {
 			continue
 		}
 		for _, u := range sameFiles(units, c.it.Source) {
-			if entry, err := fsx.Inspect(u.Path); err == nil && entry.Exists && !slices.Contains(a.adopt, u.Path) {
-				a.adopt = append(a.adopt, u.Path)
+			if entry, err := fsx.Inspect(u.Path); err == nil && entry.Exists && !slices.Contains(adopted, u.Path) {
+				adopted = append(adopted, u.Path)
 			}
 		}
 	}
-	slices.Sort(a.adopt)
-	return a, nil
+	slices.Sort(adopted)
+	return adopted, nil
 }
 
 func (d *doctor) settleCopies(s *firstRunState, ch *choice) error {

@@ -18,7 +18,7 @@ import (
 func newStatusCommand(d Deps) *cobra.Command {
 	return &cobra.Command{
 		Use:   "status",
-		Short: "Show the last check, the library hash and the selected tools",
+		Short: "Show the last check, the library hash, the selected tools and what each file needs",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			e, err := d.engine()

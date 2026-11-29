@@ -112,16 +112,22 @@ func renderResult(c *firstRunChoices, synced engine.Plan, snapshot string) strin
 	got := received(synced)
 	r := shareResult(c, got)
 	var out strings.Builder
-	out.WriteString(strings.Join(wrap(doneText(c, r), fallbackCols), "\n") + "\n")
+	writeLines := func(lines []string) {
+		for _, line := range lines {
+			out.WriteString(line)
+			out.WriteByte('\n')
+		}
+	}
+	writeLines(wrap(doneText(c, r), fallbackCols))
 	if lines := slices.Concat(r.missing(c, synced, got), sideFileLines(c, synced)); len(lines) > 0 {
 		out.WriteString("\n")
 		for _, line := range lines {
-			out.WriteString(strings.Join(hanging(line, "", "  "), "\n") + "\n")
+			writeLines(hanging(line, "", "  "))
 		}
 	}
 	out.WriteString("\n")
 	if hint := r.tryIt(c, got); hint != "" {
-		out.WriteString(hint + "\n")
+		writeLines([]string{hint})
 	}
 	if snapshot != "" {
 		fmt.Fprintf(&out, resultUndo, snapshot)
@@ -130,7 +136,7 @@ func renderResult(c *firstRunChoices, synced engine.Plan, snapshot string) strin
 	if lines := problemLines(c, synced); len(lines) > 0 {
 		out.WriteString("\n" + resultNeeds)
 		for _, line := range lines {
-			out.WriteString(strings.Join(hanging(line, "  ", "    "), "\n") + "\n")
+			writeLines(hanging(line, "  ", "    "))
 		}
 	}
 	return out.String()

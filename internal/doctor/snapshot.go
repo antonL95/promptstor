@@ -47,7 +47,7 @@ func (d *doctor) takeEntries(entries []plan.SnapshotEntry) (string, error) {
 func (d *doctor) changedFileEntries(s *firstRunState) []plan.SnapshotEntry {
 	var entries []plan.SnapshotEntry
 	for _, m := range s.moves {
-		if m.accepted {
+		if len(m.rules) > 0 {
 			entries = mergeEntries(entries, []plan.SnapshotEntry{{Tool: m.reader, Path: m.path, Root: m.root}})
 		}
 	}

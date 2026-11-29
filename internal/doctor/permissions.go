@@ -18,8 +18,6 @@ const (
 
 type pattern struct{ field, value string }
 
-func (p pattern) String() string { return p.field + " " + p.value }
-
 func (p pattern) allows() bool { return p.field == patternServer }
 
 type denyGroup struct {
