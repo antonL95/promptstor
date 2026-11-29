@@ -225,6 +225,92 @@ func TestReviewSaysWhenAVersionHasNothingToShow(t *testing.T) {
 	}
 }
 
+func boxText(view string, box int) string {
+	var side, stacked []string
+	boxes := -1
+	for _, line := range lines(view) {
+		if cells := strings.Split(line, "│"); len(cells) > 2*box+2 {
+			side = append(side, cells[2*box+1])
+		}
+		if strings.HasPrefix(line, "╭") && strings.Count(line, "╭") == 1 {
+			boxes++
+		}
+		if boxes == box && strings.Count(line, "│") == 2 {
+			stacked = append(stacked, strings.Split(line, "│")[1])
+		}
+	}
+	if boxes < 0 {
+		stacked = side
+	}
+	return strings.Join(strings.Fields(strings.Join(stacked, " ")), " ")
+}
+
+func TestReviewMarksLinesCutBeforeTheBoxes(t *testing.T) {
+	long := version("Claude Code", "Codex: 30 lines differ", "-codex 1", "-codex 2", "-codex 3")
+	long.Differs = 15
+	other := version("Codex", "Claude Code: 30 lines differ", "-claude 1", "-claude 2")
+	other.Differs = 15
+	diff := doctor.DiffView{Kind: "rule", Name: "Releases", Versions: []doctor.DiffVersion{long, other}}
+	p, _ := sized(t, 80, 24, nil)
+
+	view := ansi.Strip(openReview(t, p, []doctor.DiffView{diff}).view())
+
+	for _, want := range []string{"… 13 more", "… 12 more"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("view lacks %q:\n%s", want, view)
+		}
+	}
+}
+
+func TestReviewCountsLinesItCutsItselfAndThoseCutBefore(t *testing.T) {
+	removed := []string{"Codex: 40 lines differ"}
+	for at := range 9 {
+		removed = append(removed, fmt.Sprintf("-codex line %d", at+1))
+	}
+	codex := version("Codex")
+	codex.Differs = 20
+	diff := doctor.DiffView{Kind: "rule", Name: "Releases", Versions: []doctor.DiffVersion{version("Claude Code", removed...), codex}}
+	diff.Chosen = 1
+	p, _ := sized(t, 80, 12, nil)
+
+	view := ansi.Strip(openReview(t, p, []doctor.DiffView{diff}).view())
+
+	shown := strings.Count(view, "codex line")
+	if want := fmt.Sprintf("… %d more", 20-shown); shown == 0 || !strings.Contains(view, want) {
+		t.Errorf("%d lines shown, view lacks %q:\n%s", shown, want, view)
+	}
+}
+
+func TestReviewSaysWhatItCannotShow(t *testing.T) {
+	for name, tc := range map[string]struct {
+		differs, lacks int
+		want           string
+	}{
+		"cut off entirely":   {differs: 4, want: "4 lines differ, not shown"},
+		"one line cut off":   {differs: 1, want: "1 line differs, not shown"},
+		"only lacks lines":   {lacks: 3, want: "lacks 3 lines the others have"},
+		"only lacks a line":  {lacks: 1, want: "lacks 1 line the others have"},
+		"nothing to compare": {want: "no differing lines to show"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for _, width := range []int{100, 60} {
+				quiet := doctor.DiffVersion{Agent: "Codex", Differs: tc.differs, Lacks: tc.lacks}
+				diff := doctor.DiffView{Kind: "rule", Name: "General", Versions: []doctor.DiffVersion{
+					version("Claude Code"), quiet, version("Gemini CLI"),
+				}}
+				p, _ := sized(t, width, 24, nil)
+
+				view := openReview(t, p, []doctor.DiffView{diff}).view()
+
+				fitsWidth(t, view, width)
+				if !strings.Contains(boxText(ansi.Strip(view), 1), tc.want) {
+					t.Errorf("at %d columns the view lacks %q:\n%s", width, tc.want, ansi.Strip(view))
+				}
+			}
+		})
+	}
+}
+
 func TestReviewDiffTextCannotControlTheTerminal(t *testing.T) {
 	diff := doctor.DiffView{Kind: "rule", Name: "bad\x1b]0;name\x07", Versions: []doctor.DiffVersion{
 		version("Claude Code", "Codex: 1 line differ", "-theirs\x1b[2J\r\ttab"),

@@ -168,18 +168,36 @@ func (p *Prompter) boxBody(diff doctor.DiffView, at, selected, room, limit int) 
 	if label != "" {
 		title += "  " + st.gray.Render(label)
 	}
-	return append([]string{title}, versionLines(st, diff.OwnLines(at), colour, room, limit)...)
+	return append([]string{title}, versionLines(st, version, diff.OwnLines(at), colour, room, limit)...)
 }
 
-func versionLines(st styles, own []string, colour color.Color, room, limit int) []string {
+func unshown(version doctor.DiffVersion) string {
+	switch {
+	case version.Differs == 1:
+		return "1 line differs, not shown"
+	case version.Differs > 1:
+		return fmt.Sprintf("%d lines differ, not shown", version.Differs)
+	case version.Lacks == 1:
+		return "lacks 1 line the others have"
+	case version.Lacks > 1:
+		return fmt.Sprintf("lacks %d lines the others have", version.Lacks)
+	}
+	return nothingToShow
+}
+
+func versionLines(st styles, version doctor.DiffVersion, own []string, colour color.Color, room, limit int) []string {
 	if len(own) == 0 {
-		return []string{st.gray.Render(shorten(nothingToShow, room))}
+		var lines []string
+		for line := range strings.SplitSeq(lipgloss.Wrap(unshown(version), max(room, 1), ""), "\n") {
+			lines = append(lines, st.gray.Render(strings.TrimRight(line, " ")))
+		}
+		return lines
 	}
-	hidden := 0
-	if len(own) > limit {
-		hidden = len(own) - limit + 1
-		own = own[:limit-1]
+	total := max(version.Differs, len(own))
+	if total > len(own) || len(own) > limit {
+		own = own[:min(len(own), limit-1)]
 	}
+	hidden := total - len(own)
 	style := lipgloss.NewStyle().Foreground(colour)
 	lines := make([]string, 0, len(own)+1)
 	for _, line := range own {

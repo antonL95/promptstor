@@ -2,10 +2,13 @@ package doctor
 
 import (
 	"errors"
+	"fmt"
+	"path/filepath"
 	"slices"
 	"testing"
 
 	"github.com/antonL95/promptstor/internal/adapter"
+	"github.com/antonL95/promptstor/internal/library"
 )
 
 type reviewing struct {
@@ -128,6 +131,88 @@ func TestPresenterReviewCancelKeepsTheWinners(t *testing.T) {
 
 	if !errors.Is(err, ErrCancelled) || len(s.winners) != 0 {
 		t.Errorf("err = %v, winners %v", err, s.winners)
+	}
+}
+
+func TestPresenterReviewCountsEveryDifferingLine(t *testing.T) {
+	env := fiveAgentHome(t)
+	section := func(agent string) string {
+		text := "\n## Releases\n\n"
+		for at := range 15 {
+			text += fmt.Sprintf("%s step %d.\n", agent, at+1)
+		}
+		return text
+	}
+	appendFile(t, filepath.Join(env.Home, ".claude", "CLAUDE.md"), section("Claude"))
+	appendFile(t, filepath.Join(env.Home, ".codex", "AGENTS.md"), section("Codex"))
+	p := newReviewing()
+	d, s := settled(t, env, p, adapter.Codex)
+
+	if err := d.reviewDifferences(s); err != nil {
+		t.Fatal(err)
+	}
+
+	at := slices.IndexFunc(p.diffs, func(v DiffView) bool { return v.Name == "Releases" })
+	if at < 0 {
+		t.Fatalf("diffs %+v lack the Releases rule", p.diffs)
+	}
+	for index, version := range p.diffs[at].Versions {
+		own := p.diffs[at].OwnLines(index)
+		if version.Differs != 15 || version.Lacks != 15 || len(own) >= 15 {
+			t.Errorf("%s differs %d, lacks %d, %d own lines; want 15, 15 and a cut list", version.Agent, version.Differs, version.Lacks, len(own))
+		}
+	}
+}
+
+func numbered(op byte, agent string, n int) []string {
+	lines := make([]string, n)
+	for at := range lines {
+		lines[at] = fmt.Sprintf("%c%s %d", op, agent, at+1)
+	}
+	return lines
+}
+
+func syntheticView(sections ...[]versionSection) DiffView {
+	holders := []string{adapter.ClaudeCode, adapter.Codex, adapter.GeminiCLI}[:len(sections)]
+	row := PickRow{Label: "General"}
+	for at, tool := range holders {
+		row.Options = append(row.Options, agentName(tool))
+		row.Details = append(row.Details, sectionsDetail(sections[at]))
+	}
+	ch := &choice{cand: &candidate{it: library.Item{Kind: library.KindRule}}}
+	return diffView(ch, holders, row, adapter.ClaudeCode, sections)
+}
+
+func TestDiffViewCountsASectionCutOffEntirely(t *testing.T) {
+	v := syntheticView(
+		[]versionSection{
+			{adapter.Codex, numbered('-', "codex", 12)},
+			{adapter.GeminiCLI, append(numbered('-', "gemini", 2), numbered('+', "claude", 2)...)},
+		},
+		[]versionSection{{adapter.ClaudeCode, numbered('+', "codex", 12)}},
+		[]versionSection{{adapter.ClaudeCode, append(numbered('-', "claude", 2), numbered('+', "gemini", 2)...)}},
+	)
+
+	gemini := v.Versions[2]
+	if own := v.OwnLines(2); gemini.Differs != 2 || own != nil {
+		t.Errorf("Gemini CLI differs %d, own lines %q; want 2 and none shown", gemini.Differs, own)
+	}
+	if codex := v.Versions[1]; codex.Differs != 12 || len(v.OwnLines(1)) != reviewDiffLines-1 {
+		t.Errorf("Codex differs %d, %d own lines", codex.Differs, len(v.OwnLines(1)))
+	}
+}
+
+func TestDiffViewCountsWhatAVersionOnlyLacks(t *testing.T) {
+	v := syntheticView(
+		[]versionSection{{adapter.Codex, numbered('+', "claude", 3)}},
+		[]versionSection{{adapter.ClaudeCode, numbered('-', "claude", 3)}},
+	)
+
+	if claude := v.Versions[0]; claude.Differs != 3 || claude.Lacks != 0 {
+		t.Errorf("Claude Code differs %d, lacks %d; want 3 and 0", claude.Differs, claude.Lacks)
+	}
+	if codex := v.Versions[1]; codex.Differs != 0 || codex.Lacks != 3 || v.OwnLines(1) != nil {
+		t.Errorf("Codex differs %d, lacks %d, own %q; want 0, 3 and none", codex.Differs, codex.Lacks, v.OwnLines(1))
 	}
 }
 

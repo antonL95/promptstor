@@ -19,6 +19,10 @@ type DiffVersion struct {
 	Agent   string
 	Primary bool
 	Lines   []DiffLine
+	Differs int
+	Lacks   int
+
+	removedElsewhere bool
 }
 
 type DiffLine struct {
@@ -35,6 +39,9 @@ func (v DiffView) OwnLines(at int) []string {
 		if own := sectionLines(version.Lines, opRemoved, func(title string) bool { return strings.HasPrefix(title, header) }); len(own) > 0 {
 			return own
 		}
+	}
+	if v.Versions[at].removedElsewhere {
+		return nil
 	}
 	first := true
 	return sectionLines(v.Versions[at].Lines, opAdded, func(string) bool {
@@ -58,12 +65,44 @@ func sectionLines(lines []DiffLine, op byte, wanted func(title string) bool) []s
 	return found
 }
 
-func diffView(ch *choice, holders []string, row PickRow, primary string) DiffView {
+func diffView(ch *choice, holders []string, row PickRow, primary string, sections [][]versionSection) DiffView {
 	v := DiffView{Kind: itemLabel(ch), Name: row.Label, Chosen: row.Chosen}
 	for at, tool := range holders {
-		v.Versions = append(v.Versions, DiffVersion{Agent: row.Options[at], Primary: tool == primary, Lines: diffLinesOf(row.Details[at])})
+		version := DiffVersion{Agent: row.Options[at], Primary: tool == primary, Lines: diffLinesOf(row.Details[at])}
+		version.count(tool, sections[at], sections)
+		v.Versions = append(v.Versions, version)
 	}
 	return v
+}
+
+func (v *DiffVersion) count(tool string, own []versionSection, all [][]versionSection) {
+	var removed, added, missing int
+	for _, compared := range all {
+		for _, section := range compared {
+			if section.tool == tool {
+				removed = max(removed, changedBy(section, opRemoved))
+				missing = max(missing, changedBy(section, opAdded))
+			}
+		}
+	}
+	for _, section := range own {
+		added = max(added, changedBy(section, opAdded))
+		missing = max(missing, changedBy(section, opRemoved))
+	}
+	v.Differs, v.Lacks, v.removedElsewhere = removed, missing, removed > 0
+	if removed == 0 {
+		v.Differs = added
+	}
+}
+
+func changedBy(section versionSection, op byte) int {
+	n := 0
+	for _, line := range section.changed {
+		if line != "" && line[0] == op {
+			n++
+		}
+	}
+	return n
 }
 
 func diffLinesOf(detail string) []DiffLine {
