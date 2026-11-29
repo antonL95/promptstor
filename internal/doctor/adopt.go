@@ -2,6 +2,7 @@ package doctor
 
 import (
 	"fmt"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -33,62 +34,93 @@ func scopeRoot(t adapter.Target) string {
 func (d *doctor) collectFiles(cands []*candidate, external func(string) bool) (adoption, error) {
 	var a adoption
 	for _, c := range keptCandidates(cands) {
-		switch c.it.Kind {
-		case library.KindPermission, library.KindHook, library.KindMCP:
+		if !adoptable(c.it.Kind) || c.it.Source == "" || external(c.it.Source) {
 			continue
 		}
-		if c.it.Source == "" || external(c.it.Source) {
-			continue
-		}
-		units, err := d.ownExport(c)
+		units, _, err := d.exportFor(c, c.tool)
 		if err != nil {
 			return adoption{}, err
 		}
-		if handWritten(c.it) {
-			if !slices.ContainsFunc(units, func(u plan.Unit) bool { return u.Path == c.it.Source }) {
-				c.keepsOriginal()
-			}
+		if loadsElsewhere(c.it, units, external) {
+			c.keepsOriginalFor(c.tool)
 			continue
 		}
-		var elsewhere, same []string
-		for _, u := range units {
-			switch {
-			case u.Kind == manifest.UnitFile && (u.Path == c.it.Source || strings.HasPrefix(u.Path, c.it.Source+string(filepath.Separator))):
-				same = append(same, u.Path)
-			case !external(u.Path):
-				elsewhere = append(elsewhere, u.Path)
-			}
+		if handWritten(c.it) {
+			continue
 		}
-		for _, path := range same {
+		for _, path := range sameFiles(units, c.it.Source) {
 			if entry, err := fsx.Inspect(path); err == nil && entry.Exists && !external(path) && !slices.Contains(a.adopt, path) {
 				a.adopt = append(a.adopt, path)
 			}
-		}
-		if len(same) == 0 && len(elsewhere) > 0 {
-			c.keepsOriginal()
 		}
 	}
 	slices.Sort(a.adopt)
 	return a, nil
 }
 
-func (d *doctor) ownExport(c *candidate) ([]plan.Unit, error) {
-	ad, ok := d.adapter(c.tool)
-	if !ok {
-		return nil, fmt.Errorf("unknown tool %q", c.tool)
+func (d *doctor) keepHolderOriginals(ch *choice, external func(string) bool) error {
+	c := ch.cand
+	for _, tool := range slices.Sorted(maps.Keys(ch.versions)) {
+		held := ch.versions[tool]
+		if tool == c.tool || held.Source == "" || external(held.Source) {
+			continue
+		}
+		units, _, err := d.exportFor(c, tool)
+		if err != nil {
+			return err
+		}
+		if loadsElsewhere(held, units, external) {
+			c.keepsOriginalFor(tool)
+		}
 	}
-	t := c.target
-	t.Selected = []string{c.tool}
-	units, _, err := ad.Export(t, []library.Item{c.it})
-	if err != nil {
-		return nil, fmt.Errorf("export %s %q: %w", c.it.Kind, c.it.Name, err)
-	}
-	return units, nil
+	return nil
 }
 
-func (c *candidate) keepsOriginal() {
-	if !slices.Contains(c.it.Targets.Exclude, c.tool) {
-		c.it.Targets.Exclude = append(c.it.Targets.Exclude, c.tool)
+func adoptable(kind library.Kind) bool {
+	switch kind {
+	case library.KindPermission, library.KindHook, library.KindMCP:
+		return false
+	}
+	return true
+}
+
+func loadsElsewhere(held library.Item, units []plan.Unit, external func(string) bool) bool {
+	if handWritten(held) {
+		return !slices.ContainsFunc(units, func(u plan.Unit) bool { return u.Path == held.Source })
+	}
+	if len(sameFiles(units, held.Source)) > 0 {
+		return false
+	}
+	return slices.ContainsFunc(units, func(u plan.Unit) bool { return !external(u.Path) })
+}
+
+func sameFiles(units []plan.Unit, source string) []string {
+	var same []string
+	for _, u := range units {
+		if u.Kind == manifest.UnitFile && (u.Path == source || strings.HasPrefix(u.Path, source+string(filepath.Separator))) {
+			same = append(same, u.Path)
+		}
+	}
+	return same
+}
+
+func (d *doctor) exportFor(c *candidate, tool string) ([]plan.Unit, []adapter.Unsupported, error) {
+	ad, ok := d.adapter(tool)
+	if !ok {
+		return nil, nil, fmt.Errorf("unknown tool %q", tool)
+	}
+	t := c.target
+	t.Selected = []string{tool}
+	units, unsupported, err := ad.Export(t, []library.Item{c.it})
+	if err != nil {
+		return nil, nil, fmt.Errorf("export %s %q for %s: %w", c.it.Kind, c.it.Name, tool, err)
+	}
+	return units, unsupported, nil
+}
+
+func (c *candidate) keepsOriginalFor(tool string) {
+	if !slices.Contains(c.it.Targets.Exclude, tool) {
+		c.it.Targets.Exclude = append(c.it.Targets.Exclude, tool)
 		slices.Sort(c.it.Targets.Exclude)
 	}
 }

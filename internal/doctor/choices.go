@@ -5,6 +5,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/antonL95/promptstor/internal/adapter"
 	"github.com/antonL95/promptstor/internal/fsx"
 	"github.com/antonL95/promptstor/internal/library"
 )
@@ -19,11 +20,12 @@ const (
 )
 
 type choice struct {
-	cand     *candidate
-	group    Group
-	reach    []string
-	versions map[string]library.Item
-	winner   string
+	cand        *candidate
+	group       Group
+	reach       []string
+	unsupported []string
+	versions    map[string]library.Item
+	winner      string
 }
 
 type firstRunChoices struct {
@@ -44,7 +46,14 @@ func (d *doctor) decide(s *firstRunState) (*firstRunChoices, error) {
 	c := &firstRunChoices{primary: s.primary, tools: s.selected, guards: true, registerMCP: true}
 	for _, cand := range keptCandidates(s.cands) {
 		ch := classify(s, cand)
-		ch.reach = d.reach(ch, s.selected)
+		if adoptable(cand.it.Kind) {
+			if err := d.keepHolderOriginals(ch, s.isExternal); err != nil {
+				return nil, err
+			}
+		}
+		if err := d.reach(ch, s.selected); err != nil {
+			return nil, err
+		}
 		c.items = append(c.items, ch)
 	}
 	c.leftAlone = leftAlone(s)
@@ -124,25 +133,36 @@ func sameContent(a, b library.Item) bool {
 	return true
 }
 
-func (d *doctor) reach(ch *choice, selected []string) []string {
+func (d *doctor) reach(ch *choice, selected []string) error {
 	if ch.group == GroupKept {
-		return slices.Sorted(maps.Keys(ch.versions))
+		ch.reach = slices.Sorted(maps.Keys(ch.versions))
+		return nil
 	}
-	var tools []string
 	for _, tool := range selected {
-		if d.supports(tool, ch.cand.it.Kind) {
-			tools = append(tools, tool)
+		if !d.supports(tool, ch.cand.it.Kind) {
+			continue
 		}
+		units, unsupported, err := d.exportFor(ch.cand, tool)
+		if err != nil {
+			return err
+		}
+		if len(units) == 0 && slices.ContainsFunc(unsupported, func(u adapter.Unsupported) bool { return !adapter.Provided(u) }) {
+			ch.unsupported = append(ch.unsupported, tool)
+			continue
+		}
+		ch.reach = append(ch.reach, tool)
 	}
-	return tools
+	return nil
 }
 
 func (c *firstRunChoices) apply() {
 	for _, ch := range c.items {
 		it := &ch.cand.it
 		switch {
-		case ch.group == GroupKept, it.Kind == library.KindPermission:
+		case ch.group == GroupKept:
 			it.Targets.Include = slices.Clone(ch.reach)
+		case it.Kind == library.KindPermission:
+			it.Targets.Include = slices.Sorted(slices.Values(slices.Concat(ch.reach, ch.unsupported)))
 		default:
 			it.Targets.Include = nil
 		}

@@ -361,21 +361,25 @@ func TestImportedFilesAreNeverEdited(t *testing.T) {
 }
 
 func TestFirstRunKeepsImportLinesAndDoesNotDuplicateWhatTheyLoad(t *testing.T) {
-	env := fixtureHome(t)
-	firstRun(t, env)
-	doc := read(t, claudeMD(env))
-	if !strings.Contains(doc, "@~/notes/review.md") {
-		t.Errorf("import line removed:\n%s", doc)
-	}
-	if strings.Contains(doc, "Read the whole diff before commenting.") {
-		t.Errorf("CLAUDE.md holds a copy of a rule it already imports:\n%s", doc)
-	}
-	if n := strings.Count(read(t, codexMD(env)), "Read the whole diff before commenting."); n != 1 {
-		t.Errorf("Code review appears %d times in codex AGENTS.md", n)
-	}
-	it, found := libraryItem(t, env, library.KindRule, "Code review")
-	if !found || !slices.Equal(it.Targets.Exclude, []string{"claude-code"}) {
-		t.Errorf("Code review %v excludes %v, want claude-code, which imports it", found, it.Targets.Exclude)
+	for _, primary := range []string{"claude-code", "codex"} {
+		t.Run(primary, func(t *testing.T) {
+			env := fixtureHome(t)
+			run(t, env, &script{answers: []answer{{applyChanges, "yes"}}}, doctor.Options{Primary: primary})
+			doc := read(t, claudeMD(env))
+			if !strings.Contains(doc, "@~/notes/review.md") {
+				t.Errorf("import line removed:\n%s", doc)
+			}
+			if strings.Contains(doc, "Read the whole diff before commenting.") {
+				t.Errorf("CLAUDE.md holds a copy of a rule it already imports:\n%s", doc)
+			}
+			if n := strings.Count(read(t, codexMD(env)), "Read the whole diff before commenting."); n != 1 {
+				t.Errorf("Code review appears %d times in codex AGENTS.md", n)
+			}
+			it, found := libraryItem(t, env, library.KindRule, "Code review")
+			if !found || !slices.Equal(it.Targets.Exclude, []string{"claude-code"}) {
+				t.Errorf("Code review %v excludes %v, want claude-code, which imports it", found, it.Targets.Exclude)
+			}
+		})
 	}
 }
 

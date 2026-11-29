@@ -157,6 +157,9 @@ func TestDecideSharesRulesSkillsCommandsAndDenies(t *testing.T) {
 		t.Fatalf("the Keychain deny is in %d choices, want one", len(denies))
 	}
 	want := slices.DeleteFunc(slices.Clone(fiveAgents), func(tool string) bool { return !supportedBy(t, tool, library.KindPermission) })
+	if slices.Contains(denies[0].reach, adapter.Codex) || !slices.Equal(denies[0].unsupported, []string{adapter.Codex}) {
+		t.Errorf("Keychain deny reach %v unsupported %v, want codex, which cannot write path denies, unsupported", denies[0].reach, denies[0].unsupported)
+	}
 	if denies[0].group != GroupShared || !slices.Equal(denies[0].cand.it.Targets.Include, want) {
 		t.Errorf("Keychain deny group %v targets %v, want shared with %v", denies[0].group, denies[0].cand.it.Targets.Include, want)
 	}
@@ -324,5 +327,23 @@ func TestDecideCountsSymlinkedFilesAsLeftAlone(t *testing.T) {
 
 	if c.leftAlone != 1 {
 		t.Errorf("left alone %d, want the one symlinked AGENTS.md", c.leftAlone)
+	}
+}
+
+func TestDecideLeavesOutAgentsThatCannotExpressAnItem(t *testing.T) {
+	env := fiveAgentHome(t)
+	addFile(t, filepath.Join(env.Home, ".claude", "rules", "go-style.md"), "---\npaths:\n  - \"**/*.go\"\n---\n## Go Style\n\nRun gofmt before committing.\n")
+
+	c, _ := decideIn(t, env, &onlyPrimary{}, adapter.ClaudeCode)
+
+	style := findChoice(t, c, library.KindRule, "Go Style")
+	if slices.Contains(style.reach, adapter.Codex) || !slices.Contains(style.unsupported, adapter.Codex) {
+		t.Errorf("Go Style reach %v unsupported %v, want codex unsupported, not reached", style.reach, style.unsupported)
+	}
+	if !slices.Contains(style.reach, adapter.ClaudeCode) {
+		t.Errorf("Go Style reach %v lacks claude-code, which holds it", style.reach)
+	}
+	if commits := findChoice(t, c, library.KindRule, "Commits"); len(commits.unsupported) != 0 || len(commits.reach) != len(fiveAgents) {
+		t.Errorf("Commits reach %v unsupported %v, want every agent", commits.reach, commits.unsupported)
 	}
 }
