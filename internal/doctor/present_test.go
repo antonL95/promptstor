@@ -65,7 +65,7 @@ func (p *presenting) Review([]doctor.DiffView) ([]int, error) {
 	return nil, errors.New("not drawn yet")
 }
 
-func (p *presenting) Result(doctor.ResultView) {}
+func (p *presenting) Result(doctor.ResultView) { p.calls = append(p.calls, "result") }
 
 func TestFirstRunUsesPresenterSpinners(t *testing.T) {
 	env := fixtureHome(t)
@@ -92,12 +92,13 @@ func TestFirstRunUsesPresenterSpinners(t *testing.T) {
 		"start Reading 3 agents' setup", "end Reading 3 agents' setup",
 		"summary",
 		"start Backing up and writing 3 agents", "end Backing up and writing 3 agents",
+		"result",
 	}
 	if !slices.Equal(p.calls, wantCalls) {
 		t.Errorf("calls %q, want %q", p.calls, wantCalls)
 	}
-	if out := p.out.String(); !strings.Contains(out, "Done. ") || strings.Contains(out, "PromptStor found") {
-		t.Errorf("want the result and no found line:\n%s", out)
+	if out := p.out.String(); strings.Contains(out, "Done. ") || strings.Contains(out, "PromptStor found") {
+		t.Errorf("want no plain result and no found line:\n%s", out)
 	}
 }
 

@@ -20,7 +20,7 @@ import (
 
 const (
 	projectLayerDir    = ".promptstor"
-	noteCodexHooks     = "Codex skips changed hooks until you trust them again in /hooks"
+	NoteCodexHooks     = "Codex skips changed hooks until you trust them again in /hooks"
 	noteAntigravity    = "Antigravity imported plugins may duplicate PromptStor items and hold secrets in plain text"
 	noteSymlinkFormat  = "%s is a symlink; PromptStor leaves it to whoever manages the link\n"
 	codexHooksPrefix   = "/hooks/"

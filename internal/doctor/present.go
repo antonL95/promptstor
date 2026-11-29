@@ -11,8 +11,6 @@ const (
 	titleWriting = "Backing up and writing %s"
 )
 
-type ResultView struct{}
-
 type Presenter interface {
 	Intro(agents []string)
 	Progress(title string, cancellable bool, run func() error) error

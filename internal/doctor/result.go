@@ -27,9 +27,10 @@ const (
 	stateLinkedDir     = "is in a symlinked folder"
 	stateManagedOut    = "is managed externally"
 	reasonAcknowledged = "acknowledged: "
-	resultTryRule      = "Try it: ask %s about your \"%s\" rules"
-	resultTrySkill     = "Try it: ask %s to use the %s skill"
-	resultTryCmd       = "Try it: run /%s in %s"
+	resultTryPrefix    = "Try it: "
+	resultTryRule      = resultTryPrefix + "ask %s about your \"%s\" rules"
+	resultTrySkill     = resultTryPrefix + "ask %s to use the %s skill"
+	resultTryCmd       = resultTryPrefix + "run /%s in %s"
 	resultOnlyAgent    = "Done. Only %s was found, so nothing is shared yet. %s now in the library."
 )
 
@@ -198,13 +199,7 @@ func (r sharedResult) missing(c *firstRunChoices, synced engine.Plan, got delive
 		if slices.Contains(named, tool) {
 			continue
 		}
-		var lost []library.ID
-		for _, ch := range r.counted {
-			if !got.reached(ch, tool) {
-				lost = append(lost, ch.cand.it.ID)
-			}
-		}
-		reason := reasonFor(c, synced, tool, lost)
+		reason := reasonFor(c, synced, tool, r.lost(got, tool))
 		if !r.agents[tool] {
 			lines = append(lines, withReason(fmt.Sprintf(resultNothing, agentName(tool)), reason))
 			continue
@@ -212,6 +207,16 @@ func (r sharedResult) missing(c *firstRunChoices, synced engine.Plan, got delive
 		lines = append(lines, withReason(agentName(tool)+" gets "+r.partOf(r.got[tool]), reason))
 	}
 	return lines
+}
+
+func (r sharedResult) lost(got deliveries, tool string) []library.ID {
+	var lost []library.ID
+	for _, ch := range r.counted {
+		if !got.reached(ch, tool) {
+			lost = append(lost, ch.cand.it.ID)
+		}
+	}
+	return lost
 }
 
 func (r sharedResult) partOf(got *kindCount) string {
@@ -250,9 +255,10 @@ func reasonFor(c *firstRunChoices, synced engine.Plan, tool string, ids []librar
 	return ""
 }
 
-func sideFileLines(c *firstRunChoices, synced engine.Plan) []string {
-	seen := map[string]bool{}
-	var lines []string
+type sideFile struct{ tool, path, standsIn string }
+
+func sideFiles(synced engine.Plan) []sideFile {
+	var sides []sideFile
 	for _, change := range synced.Changes {
 		if change.Blocked != "" {
 			continue
@@ -262,16 +268,20 @@ func sideFileLines(c *firstRunChoices, synced engine.Plan) []string {
 				continue
 			}
 			for tool := range strings.SplitSeq(u.Tool, ",") {
-				line := fmt.Sprintf(resultSideFile, agentName(tool), displayPath(c.home, u.Path), displayPath(c.home, u.StandsIn), elsewhereState(c.home, u.StandsIn))
-				if !seen[line] {
-					seen[line] = true
-					lines = append(lines, line)
-				}
+				sides = append(sides, sideFile{tool, u.Path, u.StandsIn})
 			}
 		}
 	}
+	return sides
+}
+
+func sideFileLines(c *firstRunChoices, synced engine.Plan) []string {
+	var lines []string
+	for _, side := range sideFiles(synced) {
+		lines = append(lines, fmt.Sprintf(resultSideFile, agentName(side.tool), displayPath(c.home, side.path), displayPath(c.home, side.standsIn), elsewhereState(c.home, side.standsIn)))
+	}
 	slices.Sort(lines)
-	return lines
+	return slices.Compact(lines)
 }
 
 func elsewhereState(home, path string) string {

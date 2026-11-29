@@ -99,9 +99,13 @@ func (d *doctor) printResult(s *firstRunState, synced engine.Plan) {
 	if !d.quiet {
 		d.printNotes(synced)
 	}
+	if p, found := d.presenter(); found {
+		p.Result(resultView(s.choices, synced, s.snapshot))
+		return
+	}
 	d.w.printf("\n%s", renderResult(s.choices, synced, s.snapshot))
 	if changedCodexHooks(synced) {
-		d.w.printf("\nNote: %s.\n", noteCodexHooks)
+		d.w.printf("\nNote: %s.\n", NoteCodexHooks)
 	}
 }
 

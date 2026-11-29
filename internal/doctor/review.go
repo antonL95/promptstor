@@ -111,7 +111,7 @@ func (d *doctor) review() (int, error) {
 	}
 	d.printNotes(synced)
 	if changedCodexHooks(synced) {
-		d.w.printf("Note: %s.\n", noteCodexHooks)
+		d.w.printf("Note: %s.\n", NoteCodexHooks)
 	}
 	return 0, nil
 }
