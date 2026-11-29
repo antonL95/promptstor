@@ -3,6 +3,7 @@ package doctor
 import (
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 const ellipsis = "…"
@@ -65,7 +66,13 @@ func wrapLine(line string, width int) []string {
 	}
 	var lines []string
 	for textColumns(line) > width {
-		end := max(fitting(line, width), 1)
+		end := fitting(line, width)
+		if end == 0 {
+			_, end = utf8.DecodeRuneInString(line)
+		}
+		if end == len(line) {
+			break
+		}
 		if space := strings.LastIndex(line[:end+1], " "); space > len(indent) {
 			end = space
 		}

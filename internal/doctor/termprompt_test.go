@@ -168,10 +168,11 @@ func TestTermConfirmTakesDefaultOnEnter(t *testing.T) {
 	}{
 		"enter takes yes":        {keys: keyEnter, def: true, want: true},
 		"enter takes no":         {keys: keyEnter, def: false, want: false},
-		"y answers yes":          {keys: "y", def: false, want: true},
-		"n answers no":           {keys: "n", def: true, want: false},
-		"capital y answers yes":  {keys: "Y", def: false, want: true},
-		"other keys are ignored": {keys: "x a" + keyDown + "n", def: true, want: false},
+		"y then enter":           {keys: "y\r", def: false, want: true},
+		"n then enter":           {keys: "n\r", def: true, want: false},
+		"capital y then enter":   {keys: "Y\r", def: false, want: true},
+		"the last key counts":    {keys: "yny n\r", def: true, want: false},
+		"other keys are ignored": {keys: "x a" + keyDown + "n\r", def: true, want: false},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -189,26 +190,79 @@ func TestTermConfirmTakesDefaultOnEnter(t *testing.T) {
 			if tc.want {
 				answer = "yes"
 			}
-			if want := "Delete it? " + hint + ": " + answer + "\r\n"; out.String() != want {
-				t.Errorf("output %q, want %q", out, want)
+			if got, want := lastLine(out.String()), "Delete it? "+hint+": "+answer; got != want {
+				t.Errorf("screen shows %q, want %q", got, want)
 			}
 		})
 	}
 }
 
-func TestTermKeysTypedAheadAnswerTheNextPrompt(t *testing.T) {
-	p, term, _ := termPrompter("y" + keyDown + keyEnter)
+func lastLine(output string) string {
+	line := strings.TrimSuffix(output, "\r\n")
+	if _, redrawn, found := strings.CutLast(line, "\r\x1b[K"); found {
+		return redrawn
+	}
+	return line
+}
 
-	ok, err := p.Confirm("Sure?", false)
-	if err != nil || !ok {
-		t.Fatalf("Confirm = %v, %v", ok, err)
+func TestTermConfirmWaitsForEnterAfterYOrN(t *testing.T) {
+	for key, shown := range map[string]string{"y": "yes", "n": "no"} {
+		t.Run(key, func(t *testing.T) {
+			p, term, out := termPrompter(key)
+
+			_, err := p.Confirm("Sure?", false)
+
+			if !errors.Is(err, doctor.ErrNoAnswer) {
+				t.Fatalf("%s alone answered: %v", key, err)
+			}
+			if !strings.Contains(out.String(), "Sure? [y/N]: "+shown) {
+				t.Errorf("the pending answer is not shown: %q", out)
+			}
+			if term.restores != 1 {
+				t.Errorf("restore called %d times, want 1", term.restores)
+			}
+		})
 	}
-	at, err := p.Select("Which?", threeOptions, 0)
-	if err != nil || at != 1 {
-		t.Fatalf("Select = %d, %v, want 1", at, err)
+}
+
+func TestTermAnswerAndEnterTypedAheadAnswerExactlyTwoPrompts(t *testing.T) {
+	p, term, _ := termPrompter("y\r\r")
+
+	first, err := p.Confirm("Move one?", false)
+	if err != nil || !first {
+		t.Fatalf("first Confirm = %v, %v", first, err)
 	}
-	if term.raws != 2 || term.restores != 2 {
-		t.Errorf("raw %d, restored %d, want 2 and 2", term.raws, term.restores)
+	second, err := p.Confirm("Move two?", false)
+	if err != nil || second {
+		t.Fatalf("second Confirm = %v, %v, want the default", second, err)
+	}
+	if _, err := p.Confirm("Move three?", false); !errors.Is(err, doctor.ErrNoAnswer) {
+		t.Fatalf("a third prompt was answered: %v", err)
+	}
+	if term.raws != 3 || term.restores != 3 {
+		t.Errorf("raw %d, restored %d, want 3 and 3", term.raws, term.restores)
+	}
+}
+
+func TestTermConfirmRedrawsOnlyTheLastLineOfALongQuestion(t *testing.T) {
+	for length := 60; length <= 90; length++ {
+		question := strings.Repeat("q", length) + "?"
+		p, _, out := termPrompter("y\r")
+
+		if _, err := p.Confirm(question, false); err != nil {
+			t.Fatal(err)
+		}
+
+		for line := range strings.SplitSeq(out.String(), "\r\n") {
+			for redraw := range strings.SplitSeq(line, "\r\x1b[K") {
+				if utf8.RuneCountInString(redraw) >= 80 {
+					t.Fatalf("question of %d: line too wide: %q", length, redraw)
+				}
+			}
+		}
+		if shown := strings.Count(out.String(), "qqqqqqqqqq?"); length < 66 && shown != 3 {
+			t.Fatalf("question of %d drawn %d times: %q", length, shown, out)
+		}
 	}
 }
 
@@ -406,6 +460,75 @@ func TestTermListScrollsAndTruncatesIn80x24(t *testing.T) {
 				t.Errorf("answer line too wide: %q", last)
 			}
 		})
+	}
+}
+
+func TestTermListUnderATallHeaderIn80x24(t *testing.T) {
+	options := make([]string, 60)
+	for i := range options {
+		options[i] = fmt.Sprintf("item-%02d", i)
+	}
+	for name, tc := range map[string]struct{ header, rows int }{
+		"header and list fill the screen": {header: 15, rows: 7},
+		"header taller than the screen":   {header: 30, rows: 5},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var summary []string
+			for i := range tc.header {
+				summary = append(summary, fmt.Sprintf("summary line %d", i))
+			}
+			p, _, out := termPrompter(strings.Repeat(keyDown, 10) + keyEnter)
+
+			at, err := p.Select(strings.Join(summary, "\n"), options, 0)
+
+			if err != nil || at != 10 {
+				t.Fatalf("Select = %d, %v, want 10", at, err)
+			}
+			header := strings.Join(summary, "\r\n") + "\r\n"
+			screen, found := strings.CutPrefix(out.String(), header)
+			if !found {
+				t.Fatalf("header not printed first: %q", out)
+			}
+			if strings.Contains(screen, "summary line") {
+				t.Errorf("header redrawn: %q", screen)
+			}
+			frames := cursorUp.Split(screen, -1)
+			ups := cursorUp.FindAllStringSubmatch(screen, -1)
+			for n, frame := range frames[:len(frames)-1] {
+				drawn := strings.Count(frame, "\r\n")
+				if drawn != tc.rows+1 {
+					t.Fatalf("frame %d draws %d lines, want %d options and a hint: %q", n, drawn, tc.rows, frame)
+				}
+				if up, _ := strconv.Atoi(ups[n][1]); up != drawn {
+					t.Fatalf("frame %d: cursor moved up %d lines after drawing %d", n, up, drawn)
+				}
+				if tc.header+3 <= 24 && tc.header+drawn+1 > 24 {
+					t.Fatalf("frame %d pushes the header off the screen: %d lines", n, tc.header+drawn+1)
+				}
+			}
+		})
+	}
+}
+
+func TestTermNarrowTerminalNeverSplitsARune(t *testing.T) {
+	for _, question := range []string{"漢", "漢漢 a漢", "é漢"} {
+		term := &fakeTerminal{cols: 2, rows: 24}
+		out := &bytes.Buffer{}
+		p := doctor.TermPrompter(strings.NewReader("\r\r"), out, term)
+
+		if _, err := p.Confirm(question, true); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := p.Select(question, []string{"漢"}, 0); err != nil {
+			t.Fatal(err)
+		}
+
+		if !utf8.ValidString(out.String()) {
+			t.Errorf("%q: a rune was split: %q", question, out)
+		}
+		if !strings.Contains(out.String(), "漢") {
+			t.Errorf("%q: the rune was dropped: %q", question, out)
+		}
 	}
 }
 

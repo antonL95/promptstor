@@ -88,8 +88,8 @@ func (p *termPrompter) Confirm(q string, def bool) (bool, error) {
 	}
 	answer := def
 	err := p.raw(func() error {
-		cols, _ := p.size()
-		p.write(strings.Join(wrap(fmt.Sprintf("%s [%s]: ", q, hint), cols-1), "\r\n"))
+		line := p.answerLine(fmt.Sprintf("%s [%s]: ", q, hint))
+		show := func(shown string) { p.write("\r\x1b[K" + line + shown) }
 		for {
 			k, err := p.nextKey()
 			if err != nil {
@@ -98,24 +98,32 @@ func (p *termPrompter) Confirm(q string, def bool) (bool, error) {
 			}
 			switch k {
 			case keyCancel:
-				p.write("cancelled\r\n")
+				show("cancelled\r\n")
 				return ErrCancelled
-			case keyYes:
-				answer = true
-			case keyNo:
-				answer = false
+			case keyYes, keyNo:
+				answer = k == keyYes
+				show(yesNo(answer))
 			case keyEnter:
-			default:
-				continue
+				show(yesNo(answer) + "\r\n")
+				return p.writeErr
 			}
-			p.write(yesNo(answer) + "\r\n")
-			return p.writeErr
 		}
 	})
 	if err != nil {
 		return false, err
 	}
 	return answer, nil
+}
+
+func (p *termPrompter) answerLine(prompt string) string {
+	const longestAnswer = len("yes")
+	cols, _ := p.size()
+	lines := wrap(prompt, cols-1)
+	if textColumns(lines[len(lines)-1])+longestAnswer > cols-1 {
+		lines = append(lines, "")
+	}
+	p.write(strings.Join(lines, "\r\n"))
+	return lines[len(lines)-1]
 }
 
 func (p *termPrompter) raw(ask func() error) (err error) {
