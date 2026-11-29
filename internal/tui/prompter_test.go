@@ -12,6 +12,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/huh/v2"
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 
@@ -210,6 +211,60 @@ func TestConfirmDefault(t *testing.T) {
 		if !strings.HasSuffix(out.String(), want) {
 			t.Errorf("output ends with %q; want %q", tail(out.String()), want)
 		}
+	}
+}
+
+func TestConfirmWaitsForEnterAfterYOrN(t *testing.T) {
+	for _, press := range []string{"y", "Y", "n", "N", "\t"} {
+		t.Run(press, func(t *testing.T) {
+			p, _ := prompter(t, nil, press, ctrlC)
+			got, err := p.Confirm("Sure?", false)
+			if !errors.Is(err, doctor.ErrCancelled) {
+				t.Fatalf("%s alone answered: %v, %v", press, got, err)
+			}
+		})
+	}
+}
+
+func TestConfirmEnterTakesTheStagedAnswer(t *testing.T) {
+	cases := []struct {
+		name string
+		keys []string
+		def  bool
+		want bool
+	}{
+		{"y over a default no", []string{"y", enter}, false, true},
+		{"n over a default yes", []string{"n", enter}, true, false},
+		{"y twice stays yes", []string{"y", "y", enter}, false, true},
+		{"n on a default no stays no", []string{"n", enter}, false, false},
+		{"the last letter wins", []string{"y", "n", enter}, false, false},
+		{"typed in one read", []string{"y\r\r"}, false, true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			p, _ := prompter(t, nil, c.keys...)
+			got, err := p.Confirm("Sure?", c.def)
+			if err != nil || got != c.want {
+				t.Fatalf("Confirm = %v, %v; want %v", got, err, c.want)
+			}
+		})
+	}
+}
+
+func TestConfirmShowsTheStagedAnswer(t *testing.T) {
+	p, _ := prompter(t, nil)
+	answer := false
+	s := p.confirmScreen("Sure?", &answer)
+	firstFrame(s)
+	s.Update(tea.KeyPressMsg{Code: 'y', Text: "y"})
+	view := ansi.Strip(s.View().Content)
+	for _, want := range []string{"▌ Yes", "y/n + enter answer"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("view does not show %q:\n%s", want, view)
+		}
+	}
+	if s.form.State != huh.StateNormal {
+		t.Errorf("y completed the prompt")
 	}
 }
 

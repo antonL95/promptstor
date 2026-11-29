@@ -29,6 +29,7 @@ type screen struct {
 	columns int
 
 	selectsAll bool
+	staged     *bool
 	reselect   func()
 	details    func() []string
 	detailRows int
@@ -56,9 +57,25 @@ func (s *screen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.String() == "a" && s.selectsAll && !s.typingFilter() {
 			msg = tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl}
 		}
+		if want, answers := yesNoKey(m.String()); answers && s.staged != nil {
+			if *s.staged == want {
+				return s, nil
+			}
+			msg = tea.KeyPressMsg{Code: tea.KeyLeft}
+		}
 	}
 	_, cmd := s.form.Update(msg)
 	return s, cmd
+}
+
+func yesNoKey(press string) (yes, answers bool) {
+	switch press {
+	case "y", "Y":
+		return true, true
+	case "n", "N":
+		return false, true
+	}
+	return false, false
 }
 
 func (s *screen) clearFilter(press tea.KeyPressMsg) tea.Cmd {

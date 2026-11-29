@@ -153,7 +153,8 @@ func (p *Prompter) confirmScreen(q string, answer *bool) *screen {
 		Affirmative("Yes").Negative("No").
 		WithButtonAlignment(lipgloss.Left).Value(answer)
 	s := p.screen(huh.NewGroup(field), confirmTheme(p.styles), huh.NewDefaultKeyMap())
-	s.chips = []chip{{"←→", "choose"}, {"y/n", "answer"}, {"enter", "done"}, {"esc", "cancel"}}
+	s.staged = answer
+	s.chips = []chip{{"←→", "choose"}, {"y/n + enter", "answer"}, {"esc", "cancel"}}
 	return s
 }
 
