@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"io"
+	"slices"
 
 	"github.com/spf13/cobra"
 
@@ -70,13 +71,36 @@ func runSync(w io.Writer, d Deps, f syncFlags) error {
 	}
 	blocked := printPlan(out, p, f.verbose)
 	printReplaced(out, e, p)
-	if result.SnapshotID != "" {
-		out.printf("snapshot %s\n", result.SnapshotID)
+	printResult(out, result)
+	again, err := d.engineFor(e.Config)
+	if err != nil {
+		return err
 	}
-	for _, path := range result.Written {
-		out.printf("wrote %s\n", path)
+	next, err := again.Plan(root, opt)
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(next.Changes, writes) {
+		result, _, err = again.Sync(root, opt)
+		if err != nil {
+			return err
+		}
+		printResult(out, result)
 	}
 	return cmp.Or(out.done(), outcome(blocked))
+}
+
+func writes(c plan.FileChange) bool {
+	return c.Blocked == "" && (c.Op != plan.OpNoop || len(c.Removed) > 0)
+}
+
+func printResult(w *printer, result plan.ApplyResult) {
+	if result.SnapshotID != "" {
+		w.printf("snapshot %s\n", result.SnapshotID)
+	}
+	for _, path := range result.Written {
+		w.printf("wrote %s\n", path)
+	}
 }
 
 func outcome(blocked int) error {
