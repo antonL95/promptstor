@@ -92,6 +92,7 @@ func (d *doctor) snapshot(s *firstRunState) error {
 	}
 	entries := d.snapshotEntries(s.found)
 	entries = mergeEntries(entries, d.changedFileEntries(s))
+	entries = mergeEntries(entries, s.choices.replacedEntries())
 	id, err := d.takeEntries(entries)
 	if err != nil {
 		return fmt.Errorf("take the first-run snapshot, nothing was written: %w", err)

@@ -1,8 +1,9 @@
 package doctor
 
 import (
+	"bytes"
 	"fmt"
-	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"github.com/antonL95/promptstor/internal/adapter"
 	"github.com/antonL95/promptstor/internal/fsx"
 	"github.com/antonL95/promptstor/internal/library"
+	"github.com/antonL95/promptstor/internal/managed"
 	"github.com/antonL95/promptstor/internal/manifest"
 	"github.com/antonL95/promptstor/internal/plan"
 )
@@ -48,9 +50,9 @@ func (d *doctor) collectFiles(cands []*candidate, external func(string) bool) (a
 		if handWritten(c.it) {
 			continue
 		}
-		for _, path := range sameFiles(units, c.it.Source) {
-			if entry, err := fsx.Inspect(path); err == nil && entry.Exists && !external(path) && !slices.Contains(a.adopt, path) {
-				a.adopt = append(a.adopt, path)
+		for _, u := range sameFiles(units, c.it.Source) {
+			if entry, err := fsx.Inspect(u.Path); err == nil && entry.Exists && !external(u.Path) && !slices.Contains(a.adopt, u.Path) {
+				a.adopt = append(a.adopt, u.Path)
 			}
 		}
 	}
@@ -58,22 +60,97 @@ func (d *doctor) collectFiles(cands []*candidate, external func(string) bool) (a
 	return a, nil
 }
 
-func (d *doctor) keepHolderOriginals(ch *choice, external func(string) bool) error {
+func (d *doctor) settleCopies(s *firstRunState, ch *choice) ([]string, error) {
 	c := ch.cand
-	for _, tool := range slices.Sorted(maps.Keys(ch.versions)) {
-		held := ch.versions[tool]
-		if tool == c.tool || held.Source == "" || external(held.Source) {
+	var links []string
+	for _, tool := range s.selected {
+		if !d.supports(tool, c.it.Kind) {
 			continue
 		}
 		units, _, err := d.exportFor(c, tool)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		if loadsElsewhere(held, units, external) {
+		linked, err := linkedCopies(units)
+		if err != nil {
+			return nil, err
+		}
+		if len(linked) > 0 {
 			c.keepsOriginalFor(tool)
+			links = append(links, linked...)
+			continue
+		}
+		held, holds := ch.versions[tool]
+		if !holds || tool == c.tool || held.Source == "" || s.isExternal(held.Source) {
+			continue
+		}
+		if loadsElsewhere(held, units, s.isExternal) {
+			c.keepsOriginalFor(tool)
+			continue
+		}
+		foreign, err := foreignFiles(sameFiles(units, held.Source))
+		if err != nil {
+			return nil, err
+		}
+		switch {
+		case len(foreign) == 0:
+		case sameContent(held, c.it) || !onlyItemAt(s, tool, held):
+			c.keepsOriginalFor(tool)
+		default:
+			ch.replaces = append(ch.replaces, foreign...)
 		}
 	}
-	return nil
+	return links, nil
+}
+
+func linkedCopies(units []plan.Unit) ([]string, error) {
+	var links []string
+	for _, u := range units {
+		if u.Kind != manifest.UnitFile {
+			continue
+		}
+		link, linked, err := fsx.LinkedAncestor(u.Root, u.Path)
+		if err != nil {
+			return nil, fmt.Errorf("check %s: %w", u.Path, err)
+		}
+		if !linked {
+			continue
+		}
+		if _, err := os.Lstat(u.Path); err == nil {
+			links = append(links, link)
+		}
+	}
+	return links, nil
+}
+
+func foreignFiles(units []plan.Unit) ([]plan.SnapshotEntry, error) {
+	var foreign []plan.SnapshotEntry
+	for _, u := range units {
+		entry, err := fsx.Inspect(u.Path)
+		if err != nil {
+			return nil, fmt.Errorf("check %s: %w", u.Path, err)
+		}
+		if !entry.Exists || !entry.Mode.IsRegular() {
+			continue
+		}
+		current, err := os.ReadFile(u.Path)
+		if err != nil {
+			return nil, fmt.Errorf("read %s: %w", u.Path, err)
+		}
+		if !bytes.Equal(current, u.Content) && !bytes.Contains(current, []byte(managed.Notice)) {
+			foreign = append(foreign, plan.SnapshotEntry{Tool: u.Tool, Path: u.Path, Root: u.Root})
+		}
+	}
+	return foreign, nil
+}
+
+func onlyItemAt(s *firstRunState, tool string, held library.Item) bool {
+	for _, scope := range s.scopes {
+		if slices.ContainsFunc(scope.byTool[tool].Items, func(it library.Item) bool { return it.Source == held.Source && !sameItem(it, held) }) {
+			return false
+		}
+	}
+	return true
 }
 
 func adoptable(kind library.Kind) bool {
@@ -94,11 +171,11 @@ func loadsElsewhere(held library.Item, units []plan.Unit, external func(string) 
 	return slices.ContainsFunc(units, func(u plan.Unit) bool { return !external(u.Path) })
 }
 
-func sameFiles(units []plan.Unit, source string) []string {
-	var same []string
+func sameFiles(units []plan.Unit, source string) []plan.Unit {
+	var same []plan.Unit
 	for _, u := range units {
 		if u.Kind == manifest.UnitFile && (u.Path == source || strings.HasPrefix(u.Path, source+string(filepath.Separator))) {
-			same = append(same, u.Path)
+			same = append(same, u)
 		}
 	}
 	return same

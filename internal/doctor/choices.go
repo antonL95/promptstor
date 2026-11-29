@@ -8,6 +8,7 @@ import (
 	"github.com/antonL95/promptstor/internal/adapter"
 	"github.com/antonL95/promptstor/internal/fsx"
 	"github.com/antonL95/promptstor/internal/library"
+	"github.com/antonL95/promptstor/internal/plan"
 )
 
 type Group int
@@ -26,6 +27,7 @@ type choice struct {
 	unsupported []string
 	versions    map[string]library.Item
 	winner      string
+	replaces    []plan.SnapshotEntry
 }
 
 type firstRunChoices struct {
@@ -44,19 +46,23 @@ func (d *doctor) decide(s *firstRunState) (*firstRunChoices, error) {
 	}
 	s.adoption = a
 	c := &firstRunChoices{primary: s.primary, tools: s.selected, guards: true, registerMCP: true}
+	var links []string
 	for _, cand := range keptCandidates(s.cands) {
 		ch := classify(s, cand)
 		if adoptable(cand.it.Kind) {
-			if err := d.keepHolderOriginals(ch, s.isExternal); err != nil {
+			linked, err := d.settleCopies(s, ch)
+			if err != nil {
 				return nil, err
 			}
+			links = append(links, linked...)
 		}
 		if err := d.reach(ch, s.selected); err != nil {
 			return nil, err
 		}
 		c.items = append(c.items, ch)
 	}
-	c.leftAlone = leftAlone(s)
+	s.adoption.adopt = union(s.adoption.adopt, d.replacements(c))
+	c.leftAlone = leftAlone(s, links)
 	return c, nil
 }
 
@@ -169,7 +175,7 @@ func (c *firstRunChoices) apply() {
 	}
 }
 
-func leftAlone(s *firstRunState) int {
+func leftAlone(s *firstRunState, links []string) int {
 	paths := map[string]bool{}
 	for _, scope := range s.scopes {
 		root := scopeRoot(scope.target)
@@ -182,6 +188,14 @@ func leftAlone(s *firstRunState) int {
 					paths[it.Source] = true
 				}
 			}
+		}
+	}
+	for _, link := range links {
+		if !slices.ContainsFunc(slices.Collect(maps.Keys(paths)), func(counted string) bool {
+			_, within := fsx.Within([]string{link}, counted)
+			return within
+		}) {
+			paths[link] = true
 		}
 	}
 	return len(paths)

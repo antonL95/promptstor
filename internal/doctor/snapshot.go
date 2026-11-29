@@ -54,6 +54,22 @@ func (d *doctor) changedFileEntries(s *firstRunState) []plan.SnapshotEntry {
 	return entries
 }
 
+func (d *doctor) replacements(c *firstRunChoices) []string {
+	var paths []string
+	for _, entry := range c.replacedEntries() {
+		paths = append(paths, entry.Path)
+	}
+	return union(nil, paths)
+}
+
+func (c *firstRunChoices) replacedEntries() []plan.SnapshotEntry {
+	var entries []plan.SnapshotEntry
+	for _, ch := range c.items {
+		entries = mergeEntries(entries, ch.replaces)
+	}
+	return entries
+}
+
 func mergeEntries(entries, more []plan.SnapshotEntry) []plan.SnapshotEntry {
 	for _, entry := range more {
 		at := slices.IndexFunc(entries, func(e plan.SnapshotEntry) bool { return e.Path == entry.Path })
