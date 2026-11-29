@@ -116,12 +116,14 @@ func (d *doctor) losingFileDiff(c *candidate, tool, source string) ([]string, bo
 
 func changedLines(diff string) []string {
 	var changed []string
+	inHunk := false
 	for line := range strings.Lines(diff) {
 		line = strings.TrimRight(line, "\n")
-		if strings.HasPrefix(line, "---") || strings.HasPrefix(line, "+++") {
+		if strings.HasPrefix(line, "@@") {
+			inHunk = true
 			continue
 		}
-		if strings.HasPrefix(line, "-") || strings.HasPrefix(line, "+") {
+		if inHunk && (strings.HasPrefix(line, "-") || strings.HasPrefix(line, "+")) {
 			changed = append(changed, line)
 		}
 	}
