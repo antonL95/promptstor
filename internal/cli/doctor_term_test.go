@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/antonL95/promptstor/internal/doctor"
 	"github.com/antonL95/promptstor/internal/testenv"
 	"github.com/antonL95/promptstor/internal/tui"
@@ -107,16 +109,75 @@ func TestDoctorUsesLinePrompterWhenStdoutIsPiped(t *testing.T) {
 	}
 }
 
-type waitingInput struct {
-	reading chan struct{}
-	once    sync.Once
-	done    chan struct{}
+type screenOutput struct {
+	mu       sync.Mutex
+	out      strings.Builder
+	prompted chan struct{}
+	once     sync.Once
 }
 
-func (r *waitingInput) Read([]byte) (int, error) {
-	r.once.Do(func() { close(r.reading) })
-	<-r.done
-	return 0, io.EOF
+func (s *screenOutput) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n, err := s.out.Write(p)
+	if strings.Contains(ansi.Strip(s.out.String()), "choose") {
+		s.once.Do(func() { close(s.prompted) })
+	}
+	return n, err
+}
+
+func (s *screenOutput) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.out.String()
+}
+
+type atPrompt struct {
+	d        Deps
+	typing   *os.File
+	screen   *screenOutput
+	finished chan error
+}
+
+func doctorAtItsFirstPrompt(t *testing.T) *atPrompt {
+	t.Helper()
+	in, typing, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = typing.Close()
+		_ = in.Close()
+	})
+	a := &atPrompt{d: terminalDeps(t, ""), typing: typing, screen: &screenOutput{prompted: make(chan struct{})}, finished: make(chan error, 1)}
+	a.d.Stdin = in
+	a.d.Stdout = a.screen
+	return a
+}
+
+func (a *atPrompt) start(t *testing.T) {
+	t.Helper()
+	cmd := NewRoot(a.d)
+	cmd.SetArgs([]string{"doctor"})
+	go func() { a.finished <- cmd.Execute() }()
+	select {
+	case <-a.screen.prompted:
+	case err := <-a.finished:
+		t.Fatalf("doctor ended before its first prompt: %v\n%s", err, a.screen.String())
+	case <-time.After(10 * time.Second):
+		t.Fatalf("doctor never asked:\n%s", a.screen.String())
+	}
+}
+
+func (a *atPrompt) end(t *testing.T) error {
+	t.Helper()
+	select {
+	case err := <-a.finished:
+		return err
+	case <-time.After(10 * time.Second):
+		t.Fatalf("doctor did not end:\n%s", a.screen.String())
+		return nil
+	}
 }
 
 func TestDoctorKilledAtAPromptReportsTheSignalAndWritesNothing(t *testing.T) {
@@ -125,20 +186,12 @@ func TestDoctorKilledAtAPromptReportsTheSignalAndWritesNothing(t *testing.T) {
 			if signal.Ignored(sig) {
 				t.Skip("the signal is ignored here")
 			}
-			in := &waitingInput{reading: make(chan struct{}), done: make(chan struct{})}
-			t.Cleanup(func() { close(in.done) })
-			d := terminalDeps(t, "")
-			d.Stdin = in
+			a := doctorAtItsFirstPrompt(t)
 			var stderr strings.Builder
-			d.Stderr = &stderr
-			before := testenv.TreeHash(t, d.Env.Home)
-			finished := make(chan error, 1)
+			a.d.Stderr = &stderr
+			before := testenv.TreeHash(t, a.d.Env.Home)
 
-			go func() {
-				_, err := run(t, d, "doctor")
-				finished <- err
-			}()
-			<-in.reading
+			a.start(t)
 			self, err := os.FindProcess(os.Getpid())
 			if err != nil {
 				t.Fatal(err)
@@ -146,12 +199,8 @@ func TestDoctorKilledAtAPromptReportsTheSignalAndWritesNothing(t *testing.T) {
 			if err := self.Signal(sig); err != nil {
 				t.Fatal(err)
 			}
+			err = a.end(t)
 
-			select {
-			case err = <-finished:
-			case <-time.After(10 * time.Second):
-				t.Fatal("doctor did not end on the signal")
-			}
 			var got doctor.Signalled
 			if !errors.As(err, &got) || got.Signal != sig {
 				t.Fatalf("error %v, want it to carry %v", err, sig)
@@ -159,7 +208,7 @@ func TestDoctorKilledAtAPromptReportsTheSignalAndWritesNothing(t *testing.T) {
 			if stderr.Len() != 0 {
 				t.Errorf("stderr: %s", stderr.String())
 			}
-			if testenv.TreeHash(t, d.Env.Home) != before {
+			if testenv.TreeHash(t, a.d.Env.Home) != before {
 				t.Error("a killed doctor wrote to the home")
 			}
 		})
@@ -169,12 +218,17 @@ func TestDoctorKilledAtAPromptReportsTheSignalAndWritesNothing(t *testing.T) {
 func TestDoctorCtrlCExits130AndWritesNothing(t *testing.T) {
 	for name, keys := range map[string]string{"ctrl c": "\x03", "esc": "\x1b"} {
 		t.Run(name, func(t *testing.T) {
-			d := terminalDeps(t, keys)
+			a := doctorAtItsFirstPrompt(t)
 			var stderr strings.Builder
-			d.Stderr = &stderr
-			before := testenv.TreeHash(t, d.Env.Home)
+			a.d.Stderr = &stderr
+			before := testenv.TreeHash(t, a.d.Env.Home)
 
-			out, err := run(t, d, "doctor")
+			a.start(t)
+			if _, err := a.typing.WriteString(keys); err != nil {
+				t.Fatal(err)
+			}
+			err := a.end(t)
+			out := a.screen.String()
 
 			var code ExitCode
 			if !errors.As(err, &code) || code != 130 {
@@ -183,7 +237,7 @@ func TestDoctorCtrlCExits130AndWritesNothing(t *testing.T) {
 			if !strings.Contains(out, "cancelled") || stderr.Len() != 0 {
 				t.Errorf("output:\n%s\nstderr: %s", out, stderr.String())
 			}
-			if testenv.TreeHash(t, d.Env.Home) != before {
+			if testenv.TreeHash(t, a.d.Env.Home) != before {
 				t.Error("a cancelled doctor wrote to the home")
 			}
 		})

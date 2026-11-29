@@ -33,7 +33,12 @@ type firstRunState struct {
 
 func (d *doctor) firstRun(s *firstRunState) (int, error) {
 	d.quiet = !d.opt.Details
-	s.found = d.detect()
+	if err := d.progress(titleLooking, true, func() error {
+		s.found = d.detect()
+		return nil
+	}); err != nil {
+		return 0, err
+	}
 	if d.opt.Details {
 		d.w.printf("PromptStor doctor: first run\n\n")
 		d.printDetected(s.found)
@@ -46,7 +51,7 @@ func (d *doctor) firstRun(s *firstRunState) (int, error) {
 	if d.opt.Details {
 		d.w.printf("\n")
 	}
-	d.w.printf("%s\n", foundLine(installed))
+	d.introduce(installed)
 	if err := d.discover(s); err != nil {
 		return 0, err
 	}
@@ -61,21 +66,51 @@ func (d *doctor) firstRun(s *firstRunState) (int, error) {
 		d.w.printf(noteDryRun)
 		return 0, nil
 	}
-	if err := d.snapshot(s); err != nil {
-		return 0, err
-	}
-	code, err := d.writeAndSync(s)
-	if err == nil {
-		err = d.w.done()
-	}
-	return code, s.undoable(err)
+	return 0, s.undoable(d.backUpAndWrite(s))
 }
 
-func (d *doctor) writeAndSync(s *firstRunState) (int, error) {
+func (d *doctor) backUpAndWrite(s *firstRunState) error {
+	var synced engine.Plan
+	title := fmt.Sprintf(titleWriting, counted(len(s.selected), "agent"))
+	if err := d.progress(title, false, func() error {
+		if err := d.snapshot(s); err != nil {
+			return err
+		}
+		var err error
+		synced, err = d.writeAndSync(s)
+		return err
+	}); err != nil {
+		return err
+	}
+	if !d.opt.DryRun {
+		d.printResult(s, synced)
+	}
+	return d.w.done()
+}
+
+func (d *doctor) writeAndSync(s *firstRunState) (engine.Plan, error) {
 	if err := d.writeLibrary(s); err != nil {
-		return 0, err
+		return engine.Plan{}, err
 	}
 	return d.planAndApply(s, s.configure())
+}
+
+func (d *doctor) printResult(s *firstRunState, synced engine.Plan) {
+	if !d.quiet {
+		d.printNotes(synced)
+	}
+	d.w.printf("\n%s", renderResult(s.choices, synced, s.snapshot))
+	if changedCodexHooks(synced) {
+		d.w.printf("\nNote: %s.\n", noteCodexHooks)
+	}
+}
+
+func (d *doctor) introduce(installed []string) {
+	if p, found := d.presenter(); found {
+		p.Intro(preferredNames(installed))
+		return
+	}
+	d.w.printf("%s\n", foundLine(installed))
 }
 
 func (s *firstRunState) undoable(err error) error {
@@ -85,11 +120,16 @@ func (s *firstRunState) undoable(err error) error {
 	return fmt.Errorf("%w; undo what was written with: promptstor restore %s", err, s.snapshot)
 }
 
-func foundLine(installed []string) string {
+func preferredNames(installed []string) []string {
 	names := make([]string, len(installed))
 	for i, tool := range byPreference(installed) {
 		names[i] = agentName(tool)
 	}
+	return names
+}
+
+func foundLine(installed []string) string {
+	names := preferredNames(installed)
 	noun := "coding agents"
 	if len(names) == 1 {
 		noun = "coding agent"
@@ -152,12 +192,18 @@ func movedRules(moves []*move) int {
 
 func (d *doctor) discover(s *firstRunState) error {
 	installed := installedTools(s.found)
-	scopes, err := d.importAll(installed)
-	if err != nil {
+	var scopes []scopeImports
+	title := fmt.Sprintf(titleReading, possessiveAgents(len(installed)))
+	if err := d.progress(title, true, func() error {
+		var err error
+		scopes, err = d.importAll(installed)
+		return err
+	}); err != nil {
 		return err
 	}
 	s.scopes = scopes
 	s.counts = itemCounts(scopes, d.ownAreas(s.found))
+	var err error
 	if s.primary, err = d.choosePrimary(installed, s.counts); err != nil {
 		return err
 	}
@@ -200,10 +246,11 @@ func (s *firstRunState) configure() config.Config {
 	return cfg
 }
 
-func (d *doctor) planAndApply(s *firstRunState, cfg config.Config) (int, error) {
+func (d *doctor) planAndApply(s *firstRunState, cfg config.Config) (engine.Plan, error) {
+	var none engine.Plan
 	e, err := d.engineFor(cfg)
 	if err != nil {
-		return 0, err
+		return none, err
 	}
 	if d.opt.DryRun {
 		e.Builtins = append(slices.Clone(e.Builtins), storedItems(s.cands)...)
@@ -213,44 +260,37 @@ func (d *doctor) planAndApply(s *firstRunState, cfg config.Config) (int, error) 
 	}
 	p, err := e.Plan(d.opt.Project, plan.Options{})
 	if err != nil {
-		return 0, err
+		return none, err
 	}
 	s.plan = p
 	if d.opt.DryRun {
 		if err := d.printPreview(s, p); err != nil {
-			return 0, err
+			return none, err
 		}
 		d.w.printf(noteDryRun)
-		return 0, nil
+		return none, nil
 	}
 	if err := d.saveImportAcks(s); err != nil {
-		return 0, err
+		return none, err
 	}
 	if err := d.applyFiles(s); err != nil {
-		return 0, err
+		return none, err
 	}
 	synced, err := d.sync(e)
 	if err != nil {
-		return 0, err
+		return none, err
 	}
 	if synced, err = d.converge(cfg, synced); err != nil {
-		return 0, err
+		return none, err
 	}
 	cfg.FirstRunSnapshot = s.snapshot
 	if err := cfg.Save(e.Env.ConfigFile()); err != nil {
-		return 0, err
+		return none, err
 	}
 	if s.choices.problems, err = d.problems(cfg, s.importAcks); err != nil {
-		return 0, err
+		return none, err
 	}
-	if !d.quiet {
-		d.printNotes(synced)
-	}
-	d.w.printf("\n%s", renderResult(s.choices, synced, s.snapshot))
-	if changedCodexHooks(synced) {
-		d.w.printf("\nNote: %s.\n", noteCodexHooks)
-	}
-	return 0, nil
+	return synced, nil
 }
 
 func (d *doctor) problems(cfg config.Config, acks *policy.Acks) ([]drift.Finding, error) {

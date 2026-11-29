@@ -48,6 +48,8 @@ type doctor struct {
 	w     *writer
 	opt   Options
 	quiet bool
+
+	heldWarnings *[]func()
 }
 
 func displayPath(home, p string) string {
@@ -116,6 +118,14 @@ func (w *writer) done() error {
 }
 
 func (d *doctor) engineFor(cfg config.Config) (engine.Engine, error) {
+	e, err := d.configuredEngine(cfg)
+	if held, warn := d.heldWarnings, e.Warn; held != nil && warn != nil {
+		e.Warn = func(problem error) { *held = append(*held, func() { warn(problem) }) }
+	}
+	return e, err
+}
+
+func (d *doctor) configuredEngine(cfg config.Config) (engine.Engine, error) {
 	if d.opt.Reconfigure != nil {
 		return d.opt.Reconfigure(cfg)
 	}

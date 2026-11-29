@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -294,11 +293,8 @@ func (p *Prompter) run(q string, s *screen) error {
 	_, err := program.Run()
 	sig := caught()
 	switch {
-	case sig != nil && sig != os.Interrupt:
-		return doctor.Signalled{Signal: sig}
-	case sig == os.Interrupt || s.form.State == huh.StateAborted || errors.Is(err, tea.ErrInterrupted):
-		p.print(p.styles().gray.Render("cancelled") + "\n")
-		return doctor.ErrCancelled
+	case sig != nil || s.form.State == huh.StateAborted || errors.Is(err, tea.ErrInterrupted):
+		return p.cancelled(sig)
 	case err != nil:
 		return fmt.Errorf("ask %q: %w", q, err)
 	case s.form.State != huh.StateCompleted:
@@ -326,7 +322,10 @@ func (p *Prompter) print(s string) {
 func (p *Prompter) settle(label, answer string) {
 	st := p.styles()
 	room := max(p.width()-lipgloss.Width(label)-5, minAnswer)
-	line := st.done.Render("✓") + " " + label + "  " + st.answer.Render(shorten(answer, room))
+	line := st.done.Render("✓") + " " + label
+	if answer != "" {
+		line += "  " + st.answer.Render(shorten(answer, room))
+	}
 	if lipgloss.Width(line) >= p.width() {
 		line = lipgloss.Wrap(line, p.width()-1, "")
 	}
