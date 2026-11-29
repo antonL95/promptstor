@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 
 	"github.com/antonL95/promptstor/internal/adapter"
@@ -22,6 +23,21 @@ type firstRunJSON struct {
 	Planned     []plannedJSON     `json:"planned"`
 	Blocked     []blockedJSON     `json:"blocked"`
 	Unsupported []unsupportedJSON `json:"unsupported"`
+	Summary     summaryJSON       `json:"summary"`
+	Denies      []denyJSON        `json:"denies"`
+}
+
+type summaryJSON struct {
+	Shared    map[string]int `json:"shared"`
+	Kept      map[string]int `json:"kept"`
+	Different int            `json:"different"`
+	LeftAlone int            `json:"left_alone"`
+}
+
+type denyJSON struct {
+	Item         library.ID `json:"item,omitempty"`
+	Name         string     `json:"name"`
+	Acknowledged []string   `json:"acknowledged"`
 }
 
 type toolJSON struct {
@@ -59,7 +75,11 @@ func (d *doctor) firstRunJSON() (int, error) {
 	if err != nil {
 		return code, err
 	}
-	data, err := json.MarshalIndent(s.document(), "", "  ")
+	doc := s.document()
+	if s.choices != nil {
+		doc.Summary, doc.Denies = d.summaryDocument(s.choices)
+	}
+	data, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
 		return 2, fmt.Errorf("encode doctor report: %w", err)
 	}
@@ -76,6 +96,8 @@ func (s *firstRunState) document() firstRunJSON {
 		Planned:     []plannedJSON{},
 		Blocked:     []blockedJSON{},
 		Unsupported: []unsupportedJSON{},
+		Summary:     summaryJSON{Shared: map[string]int{}, Kept: map[string]int{}},
+		Denies:      []denyJSON{},
 	}
 	for _, t := range s.found {
 		doc.Tools = append(doc.Tools, toolJSON{Tool: t.a.ID(), Installed: t.installed, Paths: append([]string{}, t.paths...)})
@@ -92,6 +114,30 @@ func (s *firstRunState) document() firstRunJSON {
 		doc.Unsupported = append(doc.Unsupported, unsupportedJSON{Tool: u.Tool, Item: u.ItemID, Name: u.Name, Reason: u.Reason, Blocking: u.Blocking})
 	}
 	return doc
+}
+
+func (d *doctor) summaryDocument(c *firstRunChoices) (summaryJSON, []denyJSON) {
+	n := countSummary(c)
+	summary := summaryJSON{Shared: countsOf(n.shared), Kept: countsOf(n.kept), Different: n.different.total(), LeftAlone: c.leftAlone}
+	if len(c.tools) < 2 {
+		summary.Different = 0
+	}
+	denies := []denyJSON{}
+	for _, ch := range c.items {
+		if !sharedDeny(ch) || !ch.cand.kept() || !ch.cand.stored {
+			continue
+		}
+		acknowledged := union(ch.cand.sources, d.sharedAcks(ch, nil))
+		denies = append(denies, denyJSON{Item: ch.cand.it.ID, Name: ch.cand.it.Name, Acknowledged: append([]string{}, acknowledged...)})
+	}
+	slices.SortStableFunc(denies, func(a, b denyJSON) int { return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.Item, b.Item)) })
+	return summary, denies
+}
+
+func countsOf(k kindCount) map[string]int {
+	counts := map[string]int{}
+	maps.Copy(counts, k.counts)
+	return counts
 }
 
 func sortedUnsupported(report []adapter.Unsupported) []adapter.Unsupported {

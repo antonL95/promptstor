@@ -102,6 +102,9 @@ func (d *doctor) review() (int, error) {
 			return 0, err
 		}
 	}
+	for _, note := range ReplacedOriginals(e, p) {
+		d.w.printf("%s\n", note)
+	}
 	synced, err := d.sync(e)
 	if err != nil {
 		return 0, err
@@ -118,7 +121,7 @@ func (d *doctor) reportNotes(r drift.Report) {
 	for _, f := range r.Findings {
 		switch {
 		case f.Kind == drift.KindSymlinked:
-			d.w.printf(noteSymlinkFormat, f.Path)
+			d.w.printf(noteSymlinkFormat, d.path(f.Path))
 		case f.Kind == drift.KindForeign && pluginForeign(f.Tool, f.Name):
 			plugins = true
 		}

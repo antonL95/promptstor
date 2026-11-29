@@ -23,14 +23,11 @@ func (d *doctor) acknowledgeImported(s *firstRunState) error {
 	}
 	_, named := summaryNotes(s.choices)
 	for _, ch := range s.choices.items {
-		if d.opt.JSON || !sharedDeny(ch) || !ch.cand.kept() || !ch.cand.stored {
+		if !ch.cand.kept() || !ch.cand.stored {
 			continue
 		}
 		hash := library.ContentHash(ch.cand.it)
-		for _, tool := range union(ch.partly, ch.unsupported) {
-			if !named[tool] {
-				continue
-			}
+		for _, tool := range d.sharedAcks(ch, named) {
 			acks.Add(policy.Ack{ItemID: ch.cand.it.ID, Tool: tool, Hash: hash, At: d.now().UTC()})
 			added = true
 		}
@@ -39,6 +36,19 @@ func (d *doctor) acknowledgeImported(s *firstRunState) error {
 		s.importAcks = &acks
 	}
 	return nil
+}
+
+func (d *doctor) sharedAcks(ch *choice, named map[string]bool) []string {
+	if !sharedDeny(ch) {
+		return nil
+	}
+	var tools []string
+	for _, tool := range union(ch.partly, ch.unsupported) {
+		if d.opt.JSON || named[tool] {
+			tools = append(tools, tool)
+		}
+	}
+	return tools
 }
 
 func (d *doctor) saveImportAcks(s *firstRunState) error {

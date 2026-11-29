@@ -27,6 +27,7 @@ type Config struct {
 	Tools            []string `yaml:"tools,omitempty"`
 	FirstRunSnapshot string   `yaml:"first_run_snapshot,omitempty"`
 	Adopted          []string `yaml:"adopted,omitempty"`
+	Replaced         []string `yaml:"replaced,omitempty"`
 	ReplaceSymlinks  []string `yaml:"replace_symlinks,omitempty"`
 	EditGuards       bool     `yaml:"edit_guards"`
 	RegisterMCP      bool     `yaml:"register_mcp"`

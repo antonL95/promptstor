@@ -51,7 +51,7 @@ func linkedOpencode(t *testing.T) (paths.Env, string, string, string) {
 func TestFirstRunWritesNoShadowCopyOfServersOpencodeAlreadyLoads(t *testing.T) {
 	env, _, linked, jsonc := linkedOpencode(t)
 
-	out, _ := run(t, env, &script{}, doctor.Options{DryRun: true})
+	out, _ := run(t, env, &script{}, doctor.Options{DryRun: true, Details: true})
 	firstRun(t, env)
 
 	if got := read(t, jsonc); strings.Contains(got, "example-tracker") || strings.Contains(got, "docs.example.com") {

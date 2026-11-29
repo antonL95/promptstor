@@ -67,6 +67,7 @@ func newDoctorCommand(d Deps) *cobra.Command {
 	cmd.Flags().BoolVar(&opt.Check, "check", false, "report drift without asking; exit 0 when clean, 1 on drift, 2 on error")
 	cmd.Flags().BoolVar(&opt.Notify, "notify", false, "send a notification with the check result")
 	cmd.Flags().BoolVar(&opt.Yes, "yes", false, "take the default answer to every question")
+	cmd.Flags().BoolVar(&opt.Details, "details", false, "on the first run, also show the tool table, the differences, the preview and every file written")
 	cmd.Flags().BoolVar(&opt.JSON, "json", false, "print JSON instead of text and take the default answers; the first run also needs --yes or --dry-run")
 	cmd.Flags().StringVar(&opt.Primary, "primary", "", "use this tool as the primary on the first run")
 	cmd.Flags().StringSliceVar(&opt.Tools, "tools", nil, "keep these tools in sync on the first run")

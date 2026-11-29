@@ -62,15 +62,11 @@ func (d *doctor) printComparison(scopes []scopeImports) []drift.Finding {
 				plugins = plugins || pluginForeign(tool, f.Owner)
 			}
 		}
-		d.w.printf("\nHow your tools differ (%s scope):\n", s.target.Scope)
-		if len(findings) == 0 {
-			d.w.printf("  they agree\n")
-		}
 		slices.SortStableFunc(findings, func(a, b drift.Finding) int {
 			return cmp.Or(cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.Tool, b.Tool), cmp.Compare(a.Path, b.Path), cmp.Compare(a.Name, b.Name))
 		})
-		for _, f := range findings {
-			d.w.printf("  %s  %s  %s  %s\n", f.Kind, f.Tool, cmp.Or(f.Name, f.Path), cmp.Or(f.Detail, f.Path))
+		if d.opt.Details {
+			d.printFindings(s.target.Scope, findings)
 		}
 		all = append(all, findings...)
 	}
@@ -78,4 +74,15 @@ func (d *doctor) printComparison(scopes []scopeImports) []drift.Finding {
 		d.w.printf("\nNote: %s.\n", noteAntigravity)
 	}
 	return all
+}
+
+func (d *doctor) printFindings(scope adapter.Scope, findings []drift.Finding) {
+	d.w.printf("\nHow your tools differ (%s scope):\n", scope)
+	if len(findings) == 0 {
+		d.w.printf("  they agree\n")
+	}
+	home := d.e.Env.Home
+	for _, f := range findings {
+		d.w.printf("  %s  %s  %s  %s\n", f.Kind, f.Tool, cmp.Or(f.Name, d.path(f.Path)), displayText(home, cmp.Or(f.Detail, f.Path)))
+	}
 }

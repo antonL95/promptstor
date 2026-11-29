@@ -11,6 +11,8 @@ import (
 	"github.com/antonL95/promptstor/internal/policy"
 )
 
+const noteDryRun = "\ndry run: nothing was written\n"
+
 type firstRunState struct {
 	found      []detected
 	scopes     []scopeImports
@@ -22,7 +24,6 @@ type firstRunState struct {
 	moves      []*move
 	adoption   adoption
 	snapshot   string
-	external   []string
 	comparison []drift.Finding
 	plan       engine.Plan
 	importAcks *policy.Acks
@@ -31,14 +32,21 @@ type firstRunState struct {
 }
 
 func (d *doctor) firstRun(s *firstRunState) (int, error) {
-	d.w.printf("PromptStor doctor: first run\n\n")
+	d.quiet = !d.opt.Details
 	s.found = d.detect()
-	d.printDetected(s.found)
+	if d.opt.Details {
+		d.w.printf("PromptStor doctor: first run\n\n")
+		d.printDetected(s.found)
+	}
 	installed := installedTools(s.found)
 	if len(installed) == 0 {
 		d.w.printf(noToolsDetected)
 		return 0, nil
 	}
+	if d.opt.Details {
+		d.w.printf("\n")
+	}
+	d.w.printf("%s\n", foundLine(installed))
 	if err := d.discover(s); err != nil {
 		return 0, err
 	}
@@ -49,6 +57,10 @@ func (d *doctor) firstRun(s *firstRunState) (int, error) {
 	if err := d.confirmSummary(s); err != nil {
 		return 0, err
 	}
+	if d.opt.DryRun && !d.opt.Details && !d.opt.JSON {
+		d.w.printf(noteDryRun)
+		return 0, nil
+	}
 	for _, step := range []func(*firstRunState) error{d.snapshot, d.writeLibrary} {
 		if err := step(s); err != nil {
 			return 0, err
@@ -57,8 +69,26 @@ func (d *doctor) firstRun(s *firstRunState) (int, error) {
 	return d.planAndApply(s, s.configure())
 }
 
+func foundLine(installed []string) string {
+	names := make([]string, len(installed))
+	for i, tool := range byPreference(installed) {
+		names[i] = agentName(tool)
+	}
+	noun := "coding agents"
+	if len(names) == 1 {
+		noun = "coding agent"
+	}
+	return fmt.Sprintf("PromptStor found %d %s: %s.", len(names), noun, joinNames(names))
+}
+
+func byPreference(tools []string) []string {
+	sorted := slices.Clone(tools)
+	slices.SortStableFunc(sorted, func(a, b string) int { return preferenceRank(a) - preferenceRank(b) })
+	return sorted
+}
+
 func (d *doctor) confirmSummary(s *firstRunState) error {
-	if d.opt.DryRun {
+	if d.opt.DryRun || d.opt.Yes {
 		d.w.printf("\n%s", renderSummary(s.choices))
 		return nil
 	}
@@ -75,12 +105,13 @@ func (d *doctor) settle(s *firstRunState) error {
 		return err
 	}
 	choices.apply()
+	choices.home = d.e.Env.Home
 	s.choices = choices
-	moves, err := d.collectMoves(s.scopes, s.cands, s.selected, s.external)
+	moves, blocked, err := d.collectMoves(s.scopes, s.cands, s.selected)
 	if err != nil {
 		return err
 	}
-	s.moves = moves
+	s.moves, choices.blocked = moves, blocked
 	if err := d.prepareMoves(s.moves, false); err != nil {
 		return err
 	}
@@ -118,10 +149,6 @@ func (d *doctor) discover(s *firstRunState) error {
 	return err
 }
 
-func (s *firstRunState) isExternal(path string) bool {
-	return plan.External(s.external, path)
-}
-
 func (d *doctor) snapshot(s *firstRunState) error {
 	if d.opt.DryRun {
 		d.w.printf("\ndry run: no snapshot is taken\n")
@@ -135,7 +162,9 @@ func (d *doctor) snapshot(s *firstRunState) error {
 		return fmt.Errorf("take the first-run snapshot, nothing was written: %w", err)
 	}
 	s.snapshot = id
-	d.w.printf("\nfirst-run snapshot %s (undo everything with: promptstor restore %s)\n", id, id)
+	if !d.quiet {
+		d.w.printf("\nfirst-run snapshot %s\n", id)
+	}
 	return nil
 }
 
@@ -150,7 +179,7 @@ func (d *doctor) writeLibrary(s *firstRunState) error {
 }
 
 func (s *firstRunState) configure() config.Config {
-	cfg := config.Config{Version: 1, Primary: s.primary, Tools: s.selected, Adopted: s.adoption.adopt, External: s.external}
+	cfg := config.Config{Version: 1, Primary: s.primary, Tools: s.selected, Adopted: s.adoption.adopt, Replaced: s.choices.replacedFiles()}
 	cfg.EditGuards, cfg.RegisterMCP = s.choices.guards, s.choices.registerMCP
 	return cfg
 }
@@ -175,7 +204,7 @@ func (d *doctor) planAndApply(s *firstRunState, cfg config.Config) (int, error) 
 		if err := d.printPreview(s, p); err != nil {
 			return 0, err
 		}
-		d.w.printf("\ndry run: nothing was written\n")
+		d.w.printf(noteDryRun)
 		return 0, nil
 	}
 	if err := d.saveImportAcks(s); err != nil {
@@ -195,11 +224,32 @@ func (d *doctor) planAndApply(s *firstRunState, cfg config.Config) (int, error) 
 	if err := cfg.Save(e.Env.ConfigFile()); err != nil {
 		return 0, err
 	}
-	d.printNotes(synced)
+	if s.choices.problems, err = d.problems(cfg, s.importAcks); err != nil {
+		return 0, err
+	}
+	if !d.quiet {
+		d.printNotes(synced)
+	}
+	d.w.printf("\n%s", renderResult(s.choices, synced, s.snapshot))
 	if changedCodexHooks(synced) {
-		d.w.printf("Note: %s.\n", noteCodexHooks)
+		d.w.printf("\nNote: %s.\n", noteCodexHooks)
 	}
 	return 0, nil
+}
+
+func (d *doctor) problems(cfg config.Config, acks *policy.Acks) ([]drift.Finding, error) {
+	e, err := d.engineFor(cfg)
+	if err != nil {
+		return nil, err
+	}
+	if acks != nil && d.opt.Reconfigure == nil {
+		e.Acks = *acks
+	}
+	r, err := drift.Check(e, d.opt.Project)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(r.Findings, func(f drift.Finding) bool { return !f.Kind.BlocksClean() }), nil
 }
 
 func (d *doctor) converge(cfg config.Config, synced engine.Plan) (engine.Plan, error) {
@@ -225,11 +275,14 @@ func writes(c plan.FileChange) bool {
 
 func (d *doctor) sync(e engine.Engine) (engine.Plan, error) {
 	result, p, err := e.Sync(d.opt.Project, plan.Options{})
+	if d.quiet {
+		return p, err
+	}
 	if result.SnapshotID != "" {
 		d.w.printf("snapshot %s\n", result.SnapshotID)
 	}
 	for _, path := range result.Written {
-		d.w.printf("wrote %s\n", path)
+		d.w.printf("wrote %s\n", d.path(path))
 	}
 	return p, err
 }

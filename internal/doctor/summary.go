@@ -115,20 +115,28 @@ func sharedDeny(ch *choice) bool {
 	return ch.shared() && isDeny(ch.cand.it)
 }
 
-func renderSummary(c *firstRunChoices) string {
-	var shared, kept, different kindCount
+type summaryCounts struct{ shared, kept, different kindCount }
+
+func countSummary(c *firstRunChoices) summaryCounts {
+	var n summaryCounts
 	for _, ch := range c.items {
 		switch {
 		case ch.group == GroupKept:
-			kept.add(itemLabel(ch))
+			n.kept.add(itemLabel(ch))
 		case len(ch.reach) == 0:
 		case ch.group == GroupDifferent:
-			shared.add(itemLabel(ch))
-			different.add(itemLabel(ch))
+			n.shared.add(itemLabel(ch))
+			n.different.add(itemLabel(ch))
 		default:
-			shared.add(itemLabel(ch))
+			n.shared.add(itemLabel(ch))
 		}
 	}
+	return n
+}
+
+func renderSummary(c *firstRunChoices) string {
+	counts := countSummary(c)
+	shared, kept, different := counts.shared, counts.kept, counts.different
 	var out strings.Builder
 	out.WriteString(summaryTitle + "\n\n")
 	row := func(g Group, value string) {
@@ -301,18 +309,22 @@ func joinNames(names []string) string {
 	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
 }
 
-func changedFiles(c *firstRunChoices) string {
-	replaced := map[string]bool{}
+func (c *firstRunChoices) replacedFiles() []string {
+	var replaced []string
 	for _, ch := range c.items {
 		if ch.group != GroupDifferent {
 			continue
 		}
 		for _, entry := range ch.replaces {
-			replaced[entry.Path] = true
+			replaced = append(replaced, entry.Path)
 		}
 	}
+	return union(nil, replaced)
+}
+
+func changedFiles(c *firstRunChoices) string {
 	var parts []string
-	if n := len(replaced); n > 0 {
+	if n := len(c.replacedFiles()); n > 0 {
 		parts = append(parts, counted(n, "file")+" replaced")
 	}
 	if c.moved > 0 {

@@ -15,8 +15,6 @@ import (
 	"github.com/antonL95/promptstor/internal/plan"
 )
 
-const noteBlocked = "%s is blocked (%s); PromptStor edits nothing there and still pulls its rules for the other tools\n"
-
 type moveRule struct {
 	it    library.Item
 	owner *candidate
@@ -37,12 +35,15 @@ type exportTargets struct {
 	units map[string][]plan.Unit
 }
 
-func (d *doctor) collectMoves(scopes []scopeImports, cands []*candidate, selected, external []string) ([]*move, error) {
+type blockedFile struct{ path, reason string }
+
+func (d *doctor) collectMoves(scopes []scopeImports, cands []*candidate, selected []string) ([]*move, []blockedFile, error) {
 	m, err := manifest.Load(d.e.Env.ManifestPath())
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var moves []*move
+	var blocked []blockedFile
 	for _, s := range scopes {
 		local := slices.DeleteFunc(slices.Clone(cands), func(c *candidate) bool { return c.target.Scope != s.target.Scope || !c.kept() })
 		tools := slices.Clone(selected)
@@ -51,11 +52,11 @@ func (d *doctor) collectMoves(scopes []scopeImports, cands []*candidate, selecte
 		}
 		targets, err := d.exportTargets(s.target, tools, local)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		for _, path := range slices.Sorted(maps.Keys(targets.owner)) {
-			if reason, err := blockedReason(targets.units[path], m, tools, external); err != nil || reason != "" {
-				d.w.printf(noteBlocked, path, firstOf(reason, err))
+			if reason, err := blockedReason(targets.units[path], m, tools); err != nil || reason != "" {
+				blocked = append(blocked, blockedFile{path: path, reason: firstOf(reason, err)})
 				continue
 			}
 			if mv := targetMove(s, path, local); mv != nil {
@@ -63,7 +64,7 @@ func (d *doctor) collectMoves(scopes []scopeImports, cands []*candidate, selecte
 			}
 		}
 	}
-	return moves, nil
+	return moves, blocked, nil
 }
 
 func firstOf(reason string, err error) string {
@@ -107,8 +108,8 @@ func (d *doctor) exportTargets(t adapter.Target, tools []string, local []*candid
 	return targets, nil
 }
 
-func blockedReason(units []plan.Unit, m manifest.Manifest, tools, external []string) (string, error) {
-	changes, err := plan.Diff(units, m, tools, plan.Options{External: external})
+func blockedReason(units []plan.Unit, m manifest.Manifest, tools []string) (string, error) {
+	changes, err := plan.Diff(units, m, tools, plan.Options{})
 	if err != nil {
 		return "", err
 	}
@@ -188,7 +189,7 @@ func (d *doctor) prepareMoves(moves []*move, requireStored bool) error {
 		}
 		after, err := mdrules.Remove(before, m.path, rules, removeOptions(m.reader))
 		if err != nil {
-			d.w.printf("cannot find the rules in %s (%v); its rules are not pulled\n", m.path, err)
+			d.w.printf("cannot find the rules in %s (%v); its rules are not pulled\n", d.path(m.path), err)
 			m.accepted = false
 			dropFrom(m.path, m.rules)
 			continue

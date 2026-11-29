@@ -46,7 +46,7 @@ func (d *doctor) resolveHandEdit(f drift.Finding, s *staged) error {
 	if f.Removal {
 		options = removalOptions
 	}
-	at, err := d.p.Select(fmt.Sprintf(questionHandEdit, f.Path, f.Detail), options, 0)
+	at, err := d.p.Select(fmt.Sprintf(questionHandEdit, d.path(f.Path), f.Detail), options, 0)
 	if err != nil {
 		return err
 	}
@@ -67,7 +67,7 @@ func (d *doctor) resolveHandEdit(f drift.Finding, s *staged) error {
 func (d *doctor) keepHandEdit(f drift.Finding, s *staged) error {
 	items, err := d.pullUnit(f)
 	if err != nil {
-		d.w.printf("cannot pull %s into the library: %v\n", f.Path, err)
+		d.w.printf("cannot pull %s into the library: %v\n", d.path(f.Path), err)
 		s.unresolved++
 		return nil
 	}
@@ -83,7 +83,7 @@ func (d *doctor) keepHandEdit(f drift.Finding, s *staged) error {
 		return err
 	}
 	if len(moved.all) > 0 {
-		d.w.printf(noteMovedSecret, f.Path, strings.Join(moved.all, ", "))
+		d.w.printf(noteMovedSecret, d.path(f.Path), strings.Join(moved.all, ", "))
 		if len(moved.headers) > 0 {
 			d.w.printf(noteHeaderVariable, strings.Join(moved.headers, ", "))
 		}
@@ -95,7 +95,7 @@ func (d *doctor) keepHandEdit(f drift.Finding, s *staged) error {
 
 func (d *doctor) keepSecret(f drift.Finding, items []stagedItem) (bool, error) {
 	if slices.ContainsFunc(items, func(si stagedItem) bool { return si.it.Layer == library.LayerProject }) {
-		d.w.printf(refuseProjectSecret, f.Path)
+		d.w.printf(refuseProjectSecret, d.path(f.Path))
 		return false, nil
 	}
 	tools := strings.Split(f.Tool, ",")
@@ -107,10 +107,10 @@ func (d *doctor) keepSecret(f drift.Finding, items []stagedItem) (bool, error) {
 		losing = append(losing, d.receivers(items[i].it, tools)...)
 		items[i].it.Targets = library.Targets{Include: slices.Clone(tools)}
 		if path, err := library.ItemPath(items[i].dir, items[i].it); err == nil {
-			stored = append(stored, path)
+			stored = append(stored, d.path(path))
 		}
 	}
-	d.w.printf(warnSecretEdit, f.Path, strings.Join(stored, ", "), strings.Join(tools, ", "), f.Path)
+	d.w.printf(warnSecretEdit, d.path(f.Path), strings.Join(stored, ", "), strings.Join(tools, ", "), d.path(f.Path))
 	slices.Sort(losing)
 	switch losing = slices.Compact(losing); len(losing) {
 	case 0:

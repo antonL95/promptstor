@@ -34,6 +34,7 @@ type Notifier interface {
 
 type Options struct {
 	DryRun, Check, Notify, Yes, JSON bool
+	Details                          bool
 	Primary                          string
 	Tools                            []string
 	Project                          string
@@ -42,11 +43,35 @@ type Options struct {
 }
 
 type doctor struct {
-	e   engine.Engine
-	p   Prompter
-	w   *writer
-	opt Options
+	e     engine.Engine
+	p     Prompter
+	w     *writer
+	opt   Options
+	quiet bool
 }
+
+func displayPath(home, p string) string {
+	if home == "" {
+		return p
+	}
+	if p == home {
+		return "~"
+	}
+	relative, err := filepath.Rel(home, p)
+	if err != nil || !filepath.IsAbs(p) || !filepath.IsLocal(relative) {
+		return p
+	}
+	return "~/" + filepath.ToSlash(relative)
+}
+
+func displayText(home, text string) string {
+	if home == "" {
+		return text
+	}
+	return strings.ReplaceAll(text, home+string(filepath.Separator), "~/")
+}
+
+func (d *doctor) path(p string) string { return displayPath(d.e.Env.Home, p) }
 
 func Run(e engine.Engine, p Prompter, out io.Writer, opt Options) (int, error) {
 	d := &doctor{e: e, p: p, w: &writer{w: out}, opt: opt}
@@ -127,7 +152,7 @@ func (d *doctor) printNotes(p engine.Plan) {
 			continue
 		}
 		noted[c.Link] = true
-		d.w.printf(noteSymlinkFormat, cmp.Or(c.Link, c.Path))
+		d.w.printf(noteSymlinkFormat, d.path(cmp.Or(c.Link, c.Path)))
 	}
 }
 

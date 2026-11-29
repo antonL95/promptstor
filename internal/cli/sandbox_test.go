@@ -42,7 +42,7 @@ func checkFindings(t *testing.T, d Deps) ([]drift.Finding, int) {
 	return report.Findings, code
 }
 
-var firstRunSnapshot = regexp.MustCompile(`undo everything with: promptstor restore (\S+)\)`)
+var firstRunSnapshot = regexp.MustCompile(`(?m)^Undo everything: promptstor restore (\S+)$`)
 
 func TestSandboxUndoEverythingRestoresTheHome(t *testing.T) {
 	d := sandboxDeps(t)
@@ -65,7 +65,7 @@ func TestSandboxUndoEverythingRestoresTheHome(t *testing.T) {
 
 func TestSandboxFirstRunLeavesNothingPending(t *testing.T) {
 	d := sandboxDeps(t)
-	first := mustRun(t, d, "doctor", "--yes")
+	first := mustRun(t, d, "doctor", "--yes", "--details")
 
 	found, _ := checkFindings(t, d)
 	for _, f := range found {

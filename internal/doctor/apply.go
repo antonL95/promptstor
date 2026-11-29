@@ -42,7 +42,9 @@ func (d *doctor) applyFiles(s *firstRunState) error {
 		if err := fsx.WriteAtomic(m.root, m.path, m.after, m.mode); err != nil {
 			return err
 		}
-		d.w.printf("moved rules out of %s\n", m.path)
+		if !d.quiet {
+			d.w.printf("moved rules out of %s\n", d.path(m.path))
+		}
 	}
 	return nil
 }

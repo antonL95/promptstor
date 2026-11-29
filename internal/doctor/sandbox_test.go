@@ -30,7 +30,7 @@ func opencodeJSON(env paths.Env) string {
 func TestSandboxFirstRunKeepsMCPServersPerTool(t *testing.T) {
 	env := sandboxHome(t)
 	claudeBefore := read(t, claudeJSON(env))
-	out, _ := firstRun(t, env)
+	out, _ := firstRunWith(t, env, doctor.Options{Details: true})
 
 	if got := read(t, claudeJSON(env)); got != claudeBefore {
 		t.Errorf("first run changed the Claude server file\n--- before\n%s\n--- after\n%s\n%s", claudeBefore, got, out)
@@ -160,7 +160,7 @@ func TestSandboxFirstRunConverges(t *testing.T) {
 	}
 }
 
-var undoCommand = regexp.MustCompile(`undo everything with: promptstor restore (\S+)\)`)
+var undoCommand = regexp.MustCompile(`(?m)^Undo everything: promptstor restore (\S+)$`)
 
 func TestSandboxUndoEverythingRemovesTheGeminiPolicyFile(t *testing.T) {
 	env := sandboxHome(t)

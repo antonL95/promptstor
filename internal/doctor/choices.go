@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/antonL95/promptstor/internal/adapter"
+	"github.com/antonL95/promptstor/internal/drift"
 	"github.com/antonL95/promptstor/internal/fsx"
 	"github.com/antonL95/promptstor/internal/library"
 	"github.com/antonL95/promptstor/internal/plan"
@@ -44,6 +45,9 @@ type firstRunChoices struct {
 	moved               int
 	notPulled           []string
 	guards, registerMCP bool
+	home                string
+	blocked             []blockedFile
+	problems            []drift.Finding
 }
 
 func (d *doctor) decide(s *firstRunState) (*firstRunChoices, error) {
@@ -61,7 +65,7 @@ func (d *doctor) decide(s *firstRunState) (*firstRunChoices, error) {
 	}
 	shareOneVersion(c.items)
 	keepSiblingVersions(c.items)
-	a, err := d.collectFiles(s.cands, s.isExternal)
+	a, err := d.collectFiles(s.cands)
 	if err != nil {
 		return nil, err
 	}
@@ -328,7 +332,7 @@ func leftAlone(s *firstRunState, c *firstRunChoices) int {
 				if it.Source == "" || titleOnlyRule(it) {
 					continue
 				}
-				if _, linked, err := fsx.LinkedAncestor(root, it.Source); s.isExternal(it.Source) || (err == nil && linked) {
+				if _, linked, err := fsx.LinkedAncestor(root, it.Source); err == nil && linked {
 					count(tool, it)
 				}
 			}

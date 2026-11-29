@@ -43,7 +43,11 @@ func (d *doctor) printDetected(found []detected) {
 	}
 	d.w.printf("%-*s  %-9s  %s\n", width, "tool", "installed", "paths")
 	for _, t := range found {
-		paths := strings.Join(t.paths, ", ")
+		shown := make([]string, len(t.paths))
+		for i, path := range t.paths {
+			shown[i] = d.path(path)
+		}
+		paths := strings.Join(shown, ", ")
 		if paths == "" {
 			paths = "-"
 		}
@@ -77,6 +81,9 @@ func (d *doctor) choosePrimary(installed []string, counts map[string]int) (strin
 		if counts[tool] > counts[best] || (counts[tool] == counts[best] && preferenceRank(tool) < preferenceRank(best)) {
 			def = i
 		}
+	}
+	if d.opt.Yes {
+		return installed[def], nil
 	}
 	labels := make([]string, len(installed))
 	for i, tool := range installed {

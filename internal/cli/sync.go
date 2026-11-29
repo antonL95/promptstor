@@ -7,6 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/antonL95/promptstor/internal/doctor"
 	"github.com/antonL95/promptstor/internal/engine"
 	"github.com/antonL95/promptstor/internal/plan"
 	"github.com/antonL95/promptstor/internal/preview"
@@ -60,6 +61,7 @@ func runSync(w io.Writer, d Deps, f syncFlags) error {
 			return err
 		}
 		blocked := printPlan(out, p, f.verbose)
+		printReplaced(out, e, p)
 		return cmp.Or(out.done(), outcome(blocked))
 	}
 	result, p, err := e.Sync(root, opt)
@@ -67,6 +69,7 @@ func runSync(w io.Writer, d Deps, f syncFlags) error {
 		return err
 	}
 	blocked := printPlan(out, p, f.verbose)
+	printReplaced(out, e, p)
 	if result.SnapshotID != "" {
 		out.printf("snapshot %s\n", result.SnapshotID)
 	}
@@ -81,6 +84,12 @@ func outcome(blocked int) error {
 		return fmt.Errorf("%d blocked", blocked)
 	}
 	return nil
+}
+
+func printReplaced(w *printer, e engine.Engine, p engine.Plan) {
+	for _, note := range doctor.ReplacedOriginals(e, p) {
+		w.printf("%s\n", note)
+	}
 }
 
 func printPlan(w *printer, p engine.Plan, verbose bool) int {

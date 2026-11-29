@@ -40,17 +40,17 @@ func scopeRoot(t adapter.Target) string {
 	return t.Env.Home
 }
 
-func (d *doctor) collectFiles(cands []*candidate, external func(string) bool) (adoption, error) {
+func (d *doctor) collectFiles(cands []*candidate) (adoption, error) {
 	var a adoption
 	for _, c := range keptCandidates(cands) {
-		if !adoptable(c.it.Kind) || c.it.Source == "" || external(c.it.Source) {
+		if !adoptable(c.it.Kind) || c.it.Source == "" {
 			continue
 		}
 		units, _, err := d.exportFor(c, c.tool)
 		if err != nil {
 			return adoption{}, err
 		}
-		if loadsElsewhere(c.it, units, external) {
+		if loadsElsewhere(c.it, units) {
 			c.keepsOriginalFor(c.tool, originReason(c.it))
 			continue
 		}
@@ -58,7 +58,7 @@ func (d *doctor) collectFiles(cands []*candidate, external func(string) bool) (a
 			continue
 		}
 		for _, u := range sameFiles(units, c.it.Source) {
-			if entry, err := fsx.Inspect(u.Path); err == nil && entry.Exists && !external(u.Path) && !slices.Contains(a.adopt, u.Path) {
+			if entry, err := fsx.Inspect(u.Path); err == nil && entry.Exists && !slices.Contains(a.adopt, u.Path) {
 				a.adopt = append(a.adopt, u.Path)
 			}
 		}
@@ -86,10 +86,10 @@ func (d *doctor) settleCopies(s *firstRunState, ch *choice) error {
 			continue
 		}
 		held, holds := ch.versions[tool]
-		if !holds || held.Source == "" || held.Source == c.it.Source || s.isExternal(held.Source) {
+		if !holds || held.Source == "" || held.Source == c.it.Source {
 			continue
 		}
-		if loadsElsewhere(held, units, s.isExternal) {
+		if loadsElsewhere(held, units) {
 			c.keepsOriginalFor(tool, copyReason(held, c.it))
 			continue
 		}
@@ -165,14 +165,11 @@ func adoptable(kind library.Kind) bool {
 	return true
 }
 
-func loadsElsewhere(held library.Item, units []plan.Unit, external func(string) bool) bool {
+func loadsElsewhere(held library.Item, units []plan.Unit) bool {
 	if handWritten(held) {
 		return !slices.ContainsFunc(units, func(u plan.Unit) bool { return u.Path == held.Source })
 	}
-	if len(sameFiles(units, held.Source)) > 0 {
-		return false
-	}
-	return slices.ContainsFunc(units, func(u plan.Unit) bool { return !external(u.Path) })
+	return len(sameFiles(units, held.Source)) == 0 && len(units) > 0
 }
 
 func sameFiles(units []plan.Unit, source string) []plan.Unit {

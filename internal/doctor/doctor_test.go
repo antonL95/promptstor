@@ -137,9 +137,22 @@ func run(t *testing.T, env paths.Env, p doctor.Prompter, opt doctor.Options) (st
 
 func firstRun(t *testing.T, env paths.Env, answers ...answer) (string, *script) {
 	t.Helper()
+	return firstRunWith(t, env, doctor.Options{}, answers...)
+}
+
+func firstRunWith(t *testing.T, env paths.Env, opt doctor.Options, answers ...answer) (string, *script) {
+	t.Helper()
 	s := &script{answers: append(answers, answer{applyChanges, "Apply"})}
-	out, _ := run(t, env, s, doctor.Options{})
+	out, _ := run(t, env, s, opt)
 	return out, s
+}
+
+func shown(env paths.Env, path string) string {
+	relative, err := filepath.Rel(env.Home, path)
+	if err != nil {
+		return path
+	}
+	return "~/" + filepath.ToSlash(relative)
 }
 
 func read(t *testing.T, path string) string {
@@ -207,7 +220,7 @@ func findings(r drift.Report, kind drift.FindingKind) []drift.Finding {
 func TestDryRunWritesNothing(t *testing.T) {
 	env := fixtureHome(t)
 	before := testenv.TreeHash(t, env.Home)
-	out, _ := run(t, env, &script{answers: []answer{{applyChanges, "Apply"}}}, doctor.Options{DryRun: true})
+	out, _ := run(t, env, &script{answers: []answer{{applyChanges, "Apply"}}}, doctor.Options{DryRun: true, Details: true})
 	if after := testenv.TreeHash(t, env.Home); after != before {
 		t.Fatalf("first run --dry-run changed the home\n%s", out)
 	}
@@ -299,7 +312,7 @@ func TestFirstRunSnapshotBeforeLibraryWrite(t *testing.T) {
 
 func TestFirstRunPrimaryWinsOnConflict(t *testing.T) {
 	env := fixtureHome(t)
-	out, s := firstRun(t, env)
+	out, s := firstRunWith(t, env, doctor.Options{Details: true})
 	style, found := libraryItem(t, env, library.KindRule, "Style")
 	if !found || !strings.Contains(style.Body, "Prefer short functions") {
 		t.Fatalf("library Style = %+v", style)
@@ -377,9 +390,9 @@ func TestSymlinkedToolFileIsNotAdoptedButRulesArePulled(t *testing.T) {
 	}
 	before := testenv.TreeHash(t, filepath.Join(env.Home, "dotfiles"))
 	review := read(t, reviewNote(env))
-	out, _ := firstRun(t, env)
+	out, _ := firstRunWith(t, env, doctor.Options{Details: true})
 	side := filepath.Join(env.Home, ".claude", "rules", "promptstor.md")
-	if !strings.Contains(out, "wrote "+side) || strings.Contains(out, "wrote "+claudeMD(env)) {
+	if !strings.Contains(out, "wrote "+shown(env, side)) || strings.Contains(out, "wrote "+shown(env, claudeMD(env))) {
 		t.Errorf("shared rules did not go to the side file:\n%s", out)
 	}
 	if shared := read(t, side); !strings.Contains(shared, "## Commits") || strings.Contains(shared, "Prefer short functions") {
@@ -491,9 +504,9 @@ func TestFirstRunTurnsOnGuardsAndMCPWithoutAsking(t *testing.T) {
 func TestSymlinkedRulesFileGetsSideFile(t *testing.T) {
 	env := fixtureHome(t)
 	behind := read(t, filepath.Join(env.Home, "notes", "gemini.md"))
-	out, _ := firstRun(t, env)
+	out, _ := firstRunWith(t, env, doctor.Options{Details: true})
 	side := filepath.Join(env.Home, ".gemini", "promptstor.md")
-	if !strings.Contains(out, "wrote "+side) {
+	if !strings.Contains(out, "wrote "+shown(env, side)) {
 		t.Errorf("output lacks the side file:\n%s", out)
 	}
 	shared := read(t, side)
@@ -655,7 +668,7 @@ func TestKeepingAHandEditWithASecretAsksFirst(t *testing.T) {
 			if strings.Contains(read(t, codexMD(env)), "API_TOKEN") {
 				t.Errorf("the secret spread to codex:\n%s", read(t, codexMD(env)))
 			}
-			if !strings.Contains(out, claudeMD(env)) || !strings.Contains(out, filepath.Join(env.LibraryDir(), "rules")) {
+			if !strings.Contains(out, shown(env, claudeMD(env))) || !strings.Contains(out, shown(env, filepath.Join(env.LibraryDir(), "rules"))) {
 				t.Errorf("the warning does not name the files the text goes to:\n%s", out)
 			}
 			if !strings.Contains(out, "codex loses this rule; its section is removed on the next sync") {

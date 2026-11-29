@@ -2,7 +2,9 @@ package doctor
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
+	"io"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -180,21 +182,40 @@ func TestDecideNeverSharesTwoVersionsOfAName(t *testing.T) {
 
 func (s *firstRunState) settleWith(d *doctor) error { return d.settle(s) }
 
-func TestJSONRecordsNoAcksTheSummaryDidNotShow(t *testing.T) {
+func TestJSONRecordsOnlyTheAcksItReports(t *testing.T) {
 	env := partlyDenyHome(t)
 	var out bytes.Buffer
 
-	if _, err := Run(replaceEngine(env), LinePrompter(strings.NewReader(""), &out, false, true), &out, Options{JSON: true, Yes: true, Primary: adapter.ClaudeCode}); err != nil {
+	if _, err := Run(replaceEngine(env), LinePrompter(strings.NewReader(""), io.Discard, false, true), &out, Options{JSON: true, Yes: true, Primary: adapter.ClaudeCode}); err != nil {
 		t.Fatalf("doctor: %v\n%s", err, out.String())
 	}
 
+	var doc struct {
+		Denies []struct {
+			Item         library.ID `json:"item"`
+			Acknowledged []string   `json:"acknowledged"`
+		} `json:"denies"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	reported, denies := map[string]bool{}, map[library.ID]bool{}
+	for _, deny := range doc.Denies {
+		denies[deny.Item] = true
+		for _, tool := range deny.Acknowledged {
+			reported[string(deny.Item)+" "+tool] = true
+		}
+	}
 	acks, err := policy.LoadAcks(env.AcksPath())
 	if err != nil {
 		t.Fatal(err)
 	}
+	if len(denies) == 0 {
+		t.Fatalf("no shared deny reported:\n%s", out.String())
+	}
 	for _, a := range acks.List {
-		if a.Tool == adapter.Codex {
-			t.Errorf("--json recorded %+v though no summary was shown", a)
+		if denies[a.ItemID] && !reported[string(a.ItemID)+" "+a.Tool] {
+			t.Errorf("--json recorded %+v without reporting it", a)
 		}
 	}
 }

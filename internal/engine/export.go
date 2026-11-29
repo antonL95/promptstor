@@ -69,6 +69,9 @@ func (e Engine) export(t adapter.Target, a adapter.Adapter, items []library.Item
 		}
 	}
 	e.releaseShadowCopies(&x, m)
+	if units, err = x.exportAround(a, t, items, units, m); err != nil {
+		return exported{}, err
+	}
 	units = slices.DeleteFunc(units, x.withholds)
 	for i := range units {
 		if slices.ContainsFunc(units[i].Items, func(id library.ID) bool { return x.secret[id] }) {
@@ -120,6 +123,36 @@ func (x *toolExport) report(u adapter.Unsupported) {
 		x.held[u.ItemID] = true
 	}
 	x.unsupported = append(x.unsupported, u)
+}
+
+func (x toolExport) exportAround(a adapter.Adapter, t adapter.Target, items []library.Item, units []plan.Unit, m manifest.Manifest) ([]plan.Unit, error) {
+	split := func(u plan.Unit) bool {
+		return x.withholds(u) && slices.ContainsFunc(u.Items, func(id library.ID) bool { return !x.held[id] }) && !x.enforcedBefore(u, m)
+	}
+	if !slices.ContainsFunc(units, split) {
+		return units, nil
+	}
+	rest := slices.DeleteFunc(slices.Clone(items), func(it library.Item) bool { return x.held[it.ID] })
+	again, _, err := a.Export(t, rest)
+	if err != nil {
+		return nil, fmt.Errorf("export %s for %s scope: %w", x.tool, t.Scope, err)
+	}
+	out := slices.Clone(units)
+	for i, u := range out {
+		if !split(u) {
+			continue
+		}
+		if at := slices.IndexFunc(again, func(v plan.Unit) bool { return v.Path == u.Path && v.Kind == u.Kind && v.Key == u.Key }); at >= 0 {
+			out[i] = again[at]
+		}
+	}
+	return out, nil
+}
+
+func (x toolExport) enforcedBefore(u plan.Unit, m manifest.Manifest) bool {
+	return slices.ContainsFunc(m.ForTool(x.tool), func(e manifest.Entry) bool {
+		return e.Path == u.Path && e.Unit == u.Kind && e.Key == u.Key && slices.ContainsFunc(e.Items, func(id library.ID) bool { return x.held[id] })
+	})
 }
 
 func (x toolExport) withholds(u plan.Unit) bool {

@@ -64,6 +64,8 @@ func TestFirstRunJSON(t *testing.T) {
 		Planned     []map[string]any `json:"planned"`
 		Blocked     []map[string]any `json:"blocked"`
 		Unsupported []map[string]any `json:"unsupported"`
+		Summary     map[string]any   `json:"summary"`
+		Denies      []map[string]any `json:"denies"`
 	}
 	decoder := json.NewDecoder(strings.NewReader(out))
 	decoder.DisallowUnknownFields()

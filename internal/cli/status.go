@@ -9,6 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/antonL95/promptstor/internal/doctor"
 	"github.com/antonL95/promptstor/internal/drift"
 	"github.com/antonL95/promptstor/internal/engine"
 	"github.com/antonL95/promptstor/internal/paths"
@@ -44,6 +45,16 @@ func printStatus(out io.Writer, e engine.Engine) error {
 		tools = strings.Join(e.Config.Tools, ", ")
 	}
 	w.printf("tools: %s\n", tools)
+	lines, err := doctor.Status(e, "")
+	if err != nil {
+		return err
+	}
+	if len(lines) > 0 {
+		w.printf("agents and files:\n")
+		for _, line := range lines {
+			w.printf("  %s\n", line)
+		}
+	}
 	return w.done()
 }
 
