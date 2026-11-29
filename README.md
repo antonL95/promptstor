@@ -36,60 +36,115 @@ When the summary looks right, run it for real.
 promptstor doctor
 ```
 
+The styled screens below appear when both stdin and stdout are a terminal and `TERM` is not `dumb`. With `--yes`, `--json`, piped output or without a terminal, the output stays plain text. `NO_COLOR` turns colour off, which is how the screens are shown here.
+
+Until PromptStor starts writing, Ctrl+C or Esc cancels with exit code 130 and nothing is written. A kill signal such as `SIGTERM` ends it by that signal.
+
 ### 1. Choose your primary agent
 
 PromptStor lists the coding agents it found. Pick the one you use most with the arrow keys and Enter. Its version wins when agents disagree. The cursor starts on the agent with the most items.
 
+```
+✓ Looking for coding agents
+ PromptStor  first run · 5 agents found
+
+✓ Reading 5 agents' setup
+Which one do you use most?
+Its version wins when tools disagree.
+
+  Antigravity   0 items
+▌ Claude Code   36 items
+  Codex         24 items
+  Gemini CLI    12 items
+  opencode      4 items
+
+↑↓ move  enter choose  esc cancel
+```
+
 ### 2. Read one summary
 
 ```
-Here is what PromptStor will do:
-
-  Share with every agent     18 rules, 21 skills, 3 commands, 2 denies
-  Keep with their agent      9 MCP servers, 4 hooks
-  Different between agents   6 items, Codex's version replaces the others
-  Left alone                 12 items in files managed elsewhere (symlinks)
-
+Here is what PromptStor will do
+╭────────────────────────────────────────────────────────────────╮
+│  SHARED    19 rules · 16 skills · 1 deny                       │
+│   KEPT     1 permission · 8 MCP servers · 3 hooks              │
+│  DIFFERS   2 items · Claude Code's version replaces the others │
+│  SKIPPED   97 items in files managed elsewhere (symlinks)      │
+╰────────────────────────────────────────────────────────────────╯
+! Antigravity: enforces 1 deny only partly.
+! Codex: cannot enforce 1 deny, cannot use 3 commands, keeps its own copy of 4
+  items.
+! Gemini CLI: enforces 1 deny only partly.
+! and 2 more, see promptstor status
+! 2 files replaced, 3 rules moved into the managed section.
   Also: edit guards on, PromptStor MCP server added to every agent.
   Everything is backed up first. Undo with one command.
 
-> Apply
+▌ Apply
   Change what is shared
-  Review the 6 differences
+  Review the 2 differences
   Cancel
-up/down move, enter choose, esc cancel
+
+↑↓ move  enter choose  esc cancel
 ```
 
-- **Share with every agent** covers rules, skills, commands, subagents and denies, including those that only one agent has.
-- **Keep with their agent** covers MCP servers, hooks and allows. They stay with the agent they came from.
-- **Different between agents** counts items that share a name but not their content. The primary agent's version replaces the others, including files that PromptStor did not create. When the primary agent does not have the item, the version from the agent with the most items wins. Symlinked copies are never replaced.
-- **Left alone** counts items in symlinked files. PromptStor does not write through a symlink.
+- **SHARED** covers rules, skills, commands, subagents and denies, including those that only one agent has.
+- **KEPT** covers MCP servers, hooks and allows. They stay with the agent they came from.
+- **DIFFERS** counts items that share a name but not their content. The primary agent's version replaces the others, including files that PromptStor did not create. When the primary agent does not have the item, the version from the agent with the most items wins. Symlinked copies are never replaced.
+- **SKIPPED** counts items in symlinked files. PromptStor does not write through a symlink.
 
-The summary can also carry short notes, for example what an agent cannot use, which copies an agent keeps for itself, and how many files are replaced or rules moved. Rules written directly in a tool's rules file are moved into PromptStor's managed section. Import lines and the files they point to stay as they are. Any other original file that a tool already loads and that is not replaced is never deleted, and that tool keeps loading it.
+The lines marked `!` are short notes, for example what an agent cannot use, which copies an agent keeps for itself, and how many files are replaced or rules moved. Rules written directly in a tool's rules file are moved into PromptStor's managed section. Import lines and the files they point to stay as they are. Any other original file that a tool already loads and that is not replaced is never deleted, and that tool keeps loading it. A dry run shows the same summary without the menu.
 
-**Change what is shared** opens one tick list for agents and then one for each kind of item. Space ticks, `a` ticks or clears everything and Enter confirms. **Review the differences** shows each difference with a short diff, and left and right choose which agent's version wins. Cancel, Esc or Ctrl+C exits with code 130, and nothing has been written.
+**Change what is shared** opens one tick list for agents and then one for each kind of item. Space ticks, `a` ticks or clears everything and Enter confirms. **Review the differences** shows the versions of each difference in boxes. Left and right choose which agent's version wins, and Enter moves on.
+
+```
+Difference 1 of 2  rule General
+╭──────────────────────╮ ╭──────────────────────╮
+│ Claude Code  primary │ │ Codex                │
+│ Try to be neutral.   │ │ We're equals.        │
+╰──────────────────────╯ ╰──────────────────────╯
+
+‹ Use Claude Code's version ›
+
+←→ choose  enter next  esc cancel
+```
+
+**Cancel** in the menu also exits with code 130 and writes nothing.
 
 ### 3. Apply
 
 PromptStor takes a snapshot, writes the library and syncs every agent. The result looks like this.
 
 ```
-Done. Claude Code, Codex and opencode now share 18 rules, 21 skills, 3 commands
-and 2 denies.
+✓ Your agents now share one setup
 
-Try it: ask Claude Code about your "local development" rules
-Undo everything: promptstor restore <snapshot>
-Details: promptstor status
+├─ ✓ Claude Code  19 rules · 16 skills · 1 deny   PRIMARY
+├─ ✓ Codex        19 rules · 16 skills · 1 deny
+├─ ✓ Gemini CLI   via ~/.gemini/promptstor.md
+├─ ✓ opencode     via ~/.config/opencode/promptstor.md
+└─ ! Antigravity  15 of 19 rules, 16 skills and 1 deny · relies on Gemini CLI's
+                  memory file, which is behind a symlink and cannot be written
+
+ TRY IT   ask Gemini CLI about your "General" rules
+  UNDO    promptstor restore 20261129T034149Z-2a0c
+ DETAILS  promptstor status
+
+Needs you, run promptstor doctor
+● ~/.codex/config.toml is blocked (shared file conflict: two owners)
+● Claude Code: Reviews in ~/.claude/CLAUDE.md: PromptStor's part of this file
+  is still there
+
+Note: Codex skips changed hooks until you trust them again in /hooks.
 ```
 
-An agent that did not receive everything is named with what it got. Anything that still needs you is listed at the end.
+An agent that did not receive everything is marked with `!` and shows what it got and why. Anything that still needs you is listed at the end.
 
 ### Options
 
 - `--primary <agent>` and `--tools <agents>` answer the choice of agents in advance. Every installed agent is synced unless you pass `--tools`.
 - `--project <dir>` includes a repository.
 - `--yes` takes the agent with the most items as primary, prints the summary and applies it. Without a terminal, doctor needs `--yes`.
-- `--details` also prints the table of detected tools, how the tools differ and every file written. Together with `--dry-run` it prints a preview of every change.
+- `--details` also prints the table of detected tools, how the tools differ and every file written. Together with `--dry-run` it prints a preview of every change. With `--details` the questions stay styled, but the summary and the result are plain text.
 - `--json` together with `--yes` or `--dry-run` prints one JSON document with the tools, the differences, the planned and blocked files and the unsupported items. `summary` holds the counts of `shared` and `kept` items by kind, plus `different` and `left_alone`. `denies` lists each shared deny with `acknowledged`, the agents it is acknowledged for. `snapshot` is the id to pass to `promptstor restore` to undo the run (empty on a dry run).
 
 ### Rules files that are managed elsewhere
