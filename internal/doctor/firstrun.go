@@ -26,6 +26,8 @@ type firstRunState struct {
 	comparison []drift.Finding
 	plan       engine.Plan
 	importAcks *policy.Acks
+	share      map[string]bool
+	winners    map[string]string
 }
 
 func (d *doctor) firstRun(s *firstRunState) (int, error) {
@@ -37,13 +39,68 @@ func (d *doctor) firstRun(s *firstRunState) (int, error) {
 		d.w.printf(noToolsDetected)
 		return 0, nil
 	}
-	steps := []func(*firstRunState) error{d.discover, d.compareAndDecide, d.adopt, d.snapshot, d.writeLibrary}
-	for _, step := range steps {
+	if err := d.discover(s); err != nil {
+		return 0, err
+	}
+	s.comparison = d.printComparison(s.scopes)
+	if err := d.settle(s); err != nil {
+		return 0, err
+	}
+	if err := d.confirmSummary(s); err != nil {
+		return 0, err
+	}
+	for _, step := range []func(*firstRunState) error{d.snapshot, d.writeLibrary} {
 		if err := step(s); err != nil {
 			return 0, err
 		}
 	}
 	return d.planAndApply(s, s.configure())
+}
+
+func (d *doctor) confirmSummary(s *firstRunState) error {
+	if d.opt.DryRun {
+		d.w.printf("\n%s", renderSummary(s.choices))
+		return nil
+	}
+	apply, err := d.summaryLoop(s)
+	if err == nil && !apply {
+		return ErrCancelled
+	}
+	return err
+}
+
+func (d *doctor) settle(s *firstRunState) error {
+	choices, err := d.decide(s)
+	if err != nil {
+		return err
+	}
+	choices.apply()
+	s.choices = choices
+	moves, err := d.collectMoves(s.scopes, s.cands, s.selected, s.external)
+	if err != nil {
+		return err
+	}
+	s.moves = moves
+	if err := d.prepareMoves(s.moves, false); err != nil {
+		return err
+	}
+	choices.moved = movedRules(s.moves)
+	return nil
+}
+
+func movedRules(moves []*move) int {
+	moved := 0
+	for _, m := range moves {
+		if m.after == nil {
+			continue
+		}
+		for _, r := range m.rules {
+			if r.owner.kept() {
+				moved++
+			}
+		}
+	}
+	return moved
 }
 
 func (d *doctor) discover(s *firstRunState) error {
@@ -61,28 +118,8 @@ func (d *doctor) discover(s *firstRunState) error {
 	return err
 }
 
-func (d *doctor) compareAndDecide(s *firstRunState) error {
-	s.comparison = d.printComparison(s.scopes)
-	choices, err := d.decide(s)
-	if err != nil {
-		return err
-	}
-	choices.apply()
-	s.choices = choices
-	return nil
-}
-
 func (s *firstRunState) isExternal(path string) bool {
 	return plan.External(s.external, path)
-}
-
-func (d *doctor) adopt(s *firstRunState) error {
-	moves, err := d.collectMoves(s.scopes, s.cands, s.selected, s.external)
-	if err != nil {
-		return err
-	}
-	s.moves = moves
-	return d.prepareMoves(s.moves, false)
 }
 
 func (d *doctor) snapshot(s *firstRunState) error {
@@ -134,19 +171,12 @@ func (d *doctor) planAndApply(s *firstRunState, cfg config.Config) (int, error) 
 		return 0, err
 	}
 	s.plan = p
-	if err := d.printPreview(s, p); err != nil {
-		return 0, err
-	}
 	if d.opt.DryRun {
+		if err := d.printPreview(s, p); err != nil {
+			return 0, err
+		}
 		d.w.printf("\ndry run: nothing was written\n")
 		return 0, nil
-	}
-	apply, err := d.confirmApply(s, p)
-	if err != nil || !apply {
-		if err == nil {
-			d.w.printf("\nNothing changed in your tools. The library and the first-run snapshot were kept.\n")
-		}
-		return 0, err
 	}
 	if err := d.saveImportAcks(s); err != nil {
 		return 0, err

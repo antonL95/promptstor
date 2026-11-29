@@ -6,6 +6,7 @@ import (
 	"maps"
 	"reflect"
 	"slices"
+	"strings"
 
 	"github.com/antonL95/promptstor/internal/adapter"
 	"github.com/antonL95/promptstor/internal/fsx"
@@ -24,9 +25,11 @@ const (
 
 type choice struct {
 	cand        *candidate
+	key         string
 	group       Group
 	reach       []string
 	unsupported []string
+	partly      []string
 	versions    map[string]library.Item
 	winner      string
 	replaces    []plan.SnapshotEntry
@@ -38,35 +41,37 @@ type firstRunChoices struct {
 	tools               []string
 	items               []*choice
 	leftAlone           int
+	moved               int
 	guards, registerMCP bool
 }
 
 func (d *doctor) decide(s *firstRunState) (*firstRunChoices, error) {
 	s.cands = d.pull(s.scopes, ranked(s.selected, s.primary, s.counts), s.selected)
+	c := &firstRunChoices{primary: s.primary, tools: s.selected, guards: true, registerMCP: true}
+	for _, cand := range keptCandidates(s.cands) {
+		ch := classify(s, cand)
+		s.override(ch)
+		c.items = append(c.items, ch)
+	}
+	keepSiblingVersions(c.items)
 	a, err := d.collectFiles(s.cands, s.isExternal)
 	if err != nil {
 		return nil, err
 	}
 	s.adoption = a
-	c := &firstRunChoices{primary: s.primary, tools: s.selected, guards: true, registerMCP: true}
-	var links []string
-	for _, cand := range keptCandidates(s.cands) {
-		ch := classify(s, cand)
-		if adoptable(cand.it.Kind) {
-			linked, err := d.settleCopies(s, ch)
-			if err != nil {
+	for _, ch := range c.items {
+		if adoptable(ch.cand.it.Kind) {
+			if err := d.settleCopies(s, ch); err != nil {
 				return nil, err
 			}
-			links = append(links, linked...)
 		}
-		ch.kept = maps.Clone(cand.originals)
+		ch.kept = maps.Clone(ch.cand.originals)
 		if err := d.reach(ch, s.selected); err != nil {
 			return nil, err
 		}
-		c.items = append(c.items, ch)
 	}
 	s.adoption.adopt = union(s.adoption.adopt, d.replacements(c))
-	c.leftAlone = leftAlone(s, links)
+	c.leftAlone = leftAlone(s, c)
 	return c, nil
 }
 
@@ -91,13 +96,83 @@ func classify(s *firstRunState, cand *candidate) *choice {
 			}
 		}
 	}
+	ch.key = choiceKey(cand)
 	return ch
+}
+
+func choiceKey(cand *candidate) string {
+	parts := []string{string(cand.target.Scope), cand.target.ProjectRoot, string(cand.it.Kind), normalName(cand.it.Name)}
+	if perTool(cand.it.Kind) {
+		parts = append(parts, cand.it.Targets.Include...)
+	}
+	return strings.Join(parts, "\x00")
 }
 
 func (ch *choice) holdAll(tools []string) {
 	for _, tool := range tools {
 		ch.versions[tool] = ch.cand.it
 	}
+}
+
+func (s *firstRunState) override(ch *choice) {
+	if winner, found := s.winners[ch.key]; found && ch.group == GroupDifferent {
+		ch.switchTo(winner)
+	}
+	if share, found := s.share[ch.key]; found && changeable(ch) && share != ch.shared() {
+		ch.setShared(share)
+	}
+}
+
+func (ch *choice) shared() bool { return ch.group != GroupKept }
+
+func (ch *choice) switchTo(tool string) {
+	it, found := ch.versions[tool]
+	if !found || tool == ch.winner {
+		return
+	}
+	it.ID = ch.cand.it.ID
+	it.Targets = library.Targets{}
+	ch.cand.it = it
+	ch.cand.tool = tool
+	ch.winner = tool
+}
+
+func (ch *choice) setShared(share bool) {
+	if share {
+		ch.group = GroupShared
+		return
+	}
+	if ch.group == GroupDifferent {
+		for _, tool := range slices.Sorted(maps.Keys(ch.versions)) {
+			if tool != ch.winner {
+				ch.cand.keepsOriginalFor(tool, keptOwnFile)
+				delete(ch.versions, tool)
+			}
+		}
+	}
+	ch.group = GroupKept
+}
+
+func keepSiblingVersions(items []*choice) {
+	for _, ch := range items {
+		if !perTool(ch.cand.it.Kind) || ch.group == GroupKept {
+			continue
+		}
+		for _, other := range items {
+			if other != ch && other.group == GroupKept && other.cand.it.Kind == ch.cand.it.Kind && normalName(other.cand.it.Name) == normalName(ch.cand.it.Name) {
+				for _, tool := range other.cand.it.Targets.Include {
+					ch.cand.keepsOriginalFor(tool, keptOwnFile)
+				}
+			}
+		}
+	}
+}
+
+func (ch *choice) copyTools(selected []string) []string {
+	if ch.group == GroupKept {
+		return slices.Sorted(maps.Keys(ch.versions))
+	}
+	return selected
 }
 
 func copiesOf(s *firstRunState, cand *candidate) map[string]library.Item {
@@ -158,13 +233,48 @@ func (d *doctor) reach(ch *choice, selected []string) error {
 		if err != nil {
 			return err
 		}
-		if len(units) == 0 && slices.ContainsFunc(unsupported, func(u adapter.Unsupported) bool { return !adapter.Provided(u) }) {
+		missing := slices.ContainsFunc(unsupported, func(u adapter.Unsupported) bool { return !adapter.Provided(u) })
+		some, all := d.denyCoverage(ch.cand.it, tool)
+		if (len(units) == 0 && missing) || !some {
 			ch.unsupported = append(ch.unsupported, tool)
 			continue
 		}
 		ch.reach = append(ch.reach, tool)
+		if missing || !all {
+			ch.partly = append(ch.partly, tool)
+		}
 	}
 	return nil
+}
+
+func (d *doctor) denyCoverage(it library.Item, tool string) (some, all bool) {
+	p := it.Portable
+	if it.Kind != library.KindPermission || p == nil {
+		return true, true
+	}
+	a, found := d.adapter(tool)
+	if !found {
+		return false, false
+	}
+	caps := a.Capabilities().Portable
+	wanted := []struct {
+		entries     int
+		expressible bool
+	}{
+		{len(p.DenyCommands), caps.DenyCommands},
+		{len(p.DenyPaths), caps.DenyPaths},
+		{len(p.AllowMCPServers), caps.AllowMCPServers},
+	}
+	some, all, held := false, true, false
+	for _, w := range wanted {
+		if w.entries == 0 {
+			continue
+		}
+		held = true
+		some = some || w.expressible
+		all = all && w.expressible
+	}
+	return some || !held, all
 }
 
 func (c *firstRunChoices) apply() {
@@ -181,28 +291,35 @@ func (c *firstRunChoices) apply() {
 	}
 }
 
-func leftAlone(s *firstRunState, links []string) int {
-	paths := map[string]bool{}
+func leftAlone(s *firstRunState, c *firstRunChoices) int {
+	counted := map[string]bool{}
+	count := func(tool string, it library.Item) {
+		counted[strings.Join([]string{tool, string(it.Kind), normalName(it.Name)}, "\x00")] = true
+	}
 	for _, scope := range s.scopes {
 		root := scopeRoot(scope.target)
 		for _, tool := range s.selected {
 			for _, it := range scope.byTool[tool].Items {
-				if it.Source == "" || paths[it.Source] {
+				if it.Source == "" || titleOnlyRule(it) {
 					continue
 				}
 				if _, linked, err := fsx.LinkedAncestor(root, it.Source); s.isExternal(it.Source) || (err == nil && linked) {
-					paths[it.Source] = true
+					count(tool, it)
 				}
 			}
 		}
 	}
-	for _, link := range links {
-		if !slices.ContainsFunc(slices.Collect(maps.Keys(paths)), func(counted string) bool {
-			_, within := fsx.Within([]string{link}, counted)
-			return within
-		}) {
-			paths[link] = true
+	for _, ch := range c.items {
+		for tool, reason := range ch.kept {
+			if reason != keptLinked {
+				continue
+			}
+			held, found := ch.versions[tool]
+			if !found {
+				held = ch.cand.it
+			}
+			count(tool, held)
 		}
 	}
-	return len(paths)
+	return len(counted)
 }

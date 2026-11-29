@@ -13,6 +13,7 @@ var ErrCancelled = errors.New("cancelled")
 type Terminal interface {
 	MakeRaw() (restore func() error, err error)
 	Size() (cols, rows int, err error)
+	DiscardInput() error
 }
 
 const (
@@ -20,6 +21,9 @@ const (
 	fallbackRows = 24
 	hintSelect   = "up/down move, enter choose, esc cancel"
 	hintMulti    = "up/down move, space tick, a all, enter done, esc cancel"
+	hintPick     = "up/down move, left/right choose, enter done, esc cancel"
+	pickDetail   = 10
+	pickLabel    = 24
 )
 
 type termPrompter struct {
@@ -113,6 +117,124 @@ func (p *termPrompter) Confirm(q string, def bool) (bool, error) {
 		return false, err
 	}
 	return answer, nil
+}
+
+func (p *termPrompter) DiscardInput() error {
+	p.keys.pending = nil
+	p.keys.truncated = false
+	if err := p.term.DiscardInput(); err != nil {
+		return fmt.Errorf("discard typed ahead input: %w", err)
+	}
+	return nil
+}
+
+func (p *termPrompter) Pick(q string, rows []PickRow) ([]int, error) {
+	if len(rows) == 0 {
+		return nil, nil
+	}
+	chosen := chosenOf(rows)
+	l := &list{options: make([]string, len(rows))}
+	err := p.raw(func() error {
+		p.header(q, l)
+		header := l.header
+		for {
+			p.drawPick(l, rows, chosen, header)
+			k, err := p.nextKey()
+			if err != nil {
+				p.erase(l)
+				return err
+			}
+			row := &chosen[l.at]
+			switch k {
+			case keyUp:
+				l.at = max(l.at-1, 0)
+			case keyDown:
+				l.at = min(l.at+1, len(rows)-1)
+			case keyLeft:
+				*row = max(*row-1, 0)
+			case keyRight:
+				*row = max(min(*row+1, len(rows[l.at].Options)-1), 0)
+			case keyEnter:
+				cols, _ := p.size()
+				p.erase(l)
+				p.write(truncate("> "+picked(rows, chosen), cols-1) + "\r\n")
+				return p.writeErr
+			case keyCancel:
+				p.erase(l)
+				p.write("cancelled\r\n")
+				return ErrCancelled
+			}
+		}
+	})
+	if err != nil {
+		return nil, err
+	}
+	return chosen, nil
+}
+
+func (p *termPrompter) drawPick(l *list, rows []PickRow, chosen []int, header int) {
+	cols, height := p.size()
+	detail := pickDetailLines(rows[l.at], chosen[l.at])
+	width := 0
+	for _, row := range rows {
+		width = max(width, min(textColumns(printable(row.Label)), pickLabel))
+	}
+	for at, row := range rows {
+		l.options[at] = pickLine(row, chosen[at], width)
+	}
+	l.header = header + len(detail)
+	shown := l.window(height)
+	hint := hintPick
+	if shown < len(rows) {
+		hint = fmt.Sprintf("%d/%d  %s", l.at+1, len(rows), hint)
+	}
+	var block strings.Builder
+	if l.drawn > 0 {
+		fmt.Fprintf(&block, "\x1b[%dA\x1b[J", l.drawn)
+	}
+	for at := l.top; at < l.top+shown; at++ {
+		fmt.Fprintf(&block, "%s\r\n", truncate(l.line(at), cols-1))
+	}
+	fmt.Fprintf(&block, "%s\r\n", truncate(hint, cols-1))
+	for _, line := range detail {
+		fmt.Fprintf(&block, "%s\r\n", truncate(line, cols-1))
+	}
+	l.drawn = shown + 1 + len(detail)
+	p.write(block.String())
+}
+
+func pickLine(row PickRow, chosen, width int) string {
+	label := truncate(row.Label, width)
+	var line strings.Builder
+	line.WriteString(label)
+	line.WriteString(strings.Repeat(" ", width-textColumns(label)))
+	for at, opt := range row.Options {
+		if at == chosen {
+			fmt.Fprintf(&line, "  < %s >", opt)
+			continue
+		}
+		fmt.Fprintf(&line, "    %s  ", opt)
+	}
+	return strings.TrimRight(line.String(), " ")
+}
+
+func pickDetailLines(row PickRow, chosen int) []string {
+	if chosen < 0 || chosen >= len(row.Details) || row.Details[chosen] == "" {
+		return nil
+	}
+	lines := strings.Split(strings.TrimRight(row.Details[chosen], "\n"), "\n")
+	return lines[:min(len(lines), pickDetail)]
+}
+
+func picked(rows []PickRow, chosen []int) string {
+	parts := make([]string, len(rows))
+	for at, row := range rows {
+		parts[at] = row.Label
+		if chosen[at] < len(row.Options) {
+			parts[at] += ": " + row.Options[chosen[at]]
+		}
+	}
+	return strings.Join(parts, ", ")
 }
 
 func (p *termPrompter) answerLine(prompt string) string {

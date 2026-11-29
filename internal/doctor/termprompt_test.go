@@ -27,6 +27,7 @@ type fakeTerminal struct {
 	cols, rows int
 	raws       int
 	restores   int
+	discards   int
 	rawErr     error
 	restoreErr error
 }
@@ -43,6 +44,11 @@ func (t *fakeTerminal) MakeRaw() (func() error, error) {
 }
 
 func (t *fakeTerminal) Size() (int, int, error) { return t.cols, t.rows, nil }
+
+func (t *fakeTerminal) DiscardInput() error {
+	t.discards++
+	return nil
+}
 
 func newFakeTerminal() *fakeTerminal { return &fakeTerminal{cols: 80, rows: 24} }
 

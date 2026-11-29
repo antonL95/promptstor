@@ -20,8 +20,8 @@ import (
 type applyingPrompter struct{}
 
 func (applyingPrompter) Select(q string, opts []string, def int) (int, error) {
-	if q == questionApply {
-		return slices.Index(opts, "yes"), nil
+	if strings.HasPrefix(q, summaryTitle) {
+		return slices.Index(opts, optionApply), nil
 	}
 	return def, nil
 }
@@ -31,6 +31,8 @@ func (applyingPrompter) MultiSelect(_ string, _ []string, defs []int) ([]int, er
 }
 
 func (applyingPrompter) Confirm(_ string, def bool) (bool, error) { return def, nil }
+
+func (applyingPrompter) Pick(_ string, rows []PickRow) ([]int, error) { return chosenOf(rows), nil }
 
 func replaceEngine(env paths.Env) engine.Engine {
 	return engine.Engine{

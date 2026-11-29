@@ -12,6 +12,8 @@ const (
 	keyOther key = iota
 	keyUp
 	keyDown
+	keyLeft
+	keyRight
 	keySpace
 	keyAll
 	keyEnter
@@ -106,6 +108,10 @@ func arrow(final byte) key {
 		return keyUp
 	case 'B':
 		return keyDown
+	case 'C':
+		return keyRight
+	case 'D':
+		return keyLeft
 	}
 	return keyOther
 }

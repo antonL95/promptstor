@@ -1,0 +1,132 @@
+package doctor
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/antonL95/promptstor/internal/library"
+)
+
+const tickHint = ": Space to tick, Enter when done"
+
+type changeList struct {
+	title string
+	holds func(*choice) bool
+}
+
+func ofKind(kind library.Kind) func(*choice) bool {
+	return func(ch *choice) bool { return ch.cand.it.Kind == kind }
+}
+
+var changeLists = []changeList{
+	{"Rules", ofKind(library.KindRule)},
+	{"Skills", ofKind(library.KindSkill)},
+	{"Commands", ofKind(library.KindCommand)},
+	{"Subagents", ofKind(library.KindSubagent)},
+	{"Denies", func(ch *choice) bool { return isDeny(ch.cand.it) }},
+	{"MCP servers", ofKind(library.KindMCP)},
+	{"Hooks", ofKind(library.KindHook)},
+}
+
+func changeable(ch *choice) bool {
+	return slices.ContainsFunc(changeLists, func(l changeList) bool { return l.holds(ch) })
+}
+
+func (d *doctor) change(s *firstRunState) error {
+	if err := d.changeAgents(s); err != nil {
+		return err
+	}
+	for _, list := range changeLists {
+		var items []*choice
+		for _, ch := range s.choices.items {
+			if list.holds(ch) {
+				items = append(items, ch)
+			}
+		}
+		if len(items) == 0 {
+			continue
+		}
+		if err := d.changeList(s, list.title, items); err != nil {
+			return err
+		}
+	}
+	return d.resettle(s)
+}
+
+func (d *doctor) changeAgents(s *firstRunState) error {
+	agents := union(installedTools(s.found), s.selected)
+	labels := make([]string, len(agents))
+	var ticked []int
+	for at, tool := range agents {
+		labels[at] = agentName(tool)
+		if slices.Contains(s.selected, tool) {
+			ticked = append(ticked, at)
+		}
+	}
+	picked, err := d.p.MultiSelect("Agents"+tickHint, labels, ticked)
+	if err != nil {
+		return err
+	}
+	tools := []string{s.primary}
+	for _, at := range picked {
+		tools = append(tools, agents[at])
+	}
+	tools = union(nil, tools)
+	if slices.Equal(tools, s.selected) {
+		return nil
+	}
+	s.selected = tools
+	return d.resettle(s)
+}
+
+func (d *doctor) changeList(s *firstRunState, title string, items []*choice) error {
+	width := 0
+	for _, ch := range items {
+		width = max(width, min(textColumns(printable(ch.cand.it.Name)), pickLabel))
+	}
+	labels := make([]string, len(items))
+	var ticked []int
+	for at, ch := range items {
+		name := truncate(ch.cand.it.Name, width)
+		labels[at] = fmt.Sprintf("%s%s  %s", name, strings.Repeat(" ", width-textColumns(name)), whereItGoes(ch, s.choices))
+		if ch.shared() {
+			ticked = append(ticked, at)
+		}
+	}
+	picked, err := d.p.MultiSelect(title+tickHint, labels, ticked)
+	if err != nil {
+		return err
+	}
+	if s.share == nil {
+		s.share = map[string]bool{}
+	}
+	for at, ch := range items {
+		if share := slices.Contains(picked, at); share != ch.shared() {
+			s.share[ch.key] = share
+		}
+	}
+	return nil
+}
+
+func whereItGoes(ch *choice, c *firstRunChoices) string {
+	if !ch.shared() {
+		return agentList(ch.reach) + " only"
+	}
+	where := "all agents"
+	if len(ch.unsupported) > 0 {
+		where = "all agents but " + agentList(ch.unsupported)
+	}
+	if len(ch.versions) == 1 && ch.winner != c.primary {
+		where += " (from " + agentName(ch.winner) + ")"
+	}
+	return where
+}
+
+func agentList(tools []string) string {
+	names := make([]string, len(tools))
+	for at, tool := range tools {
+		names[at] = agentName(tool)
+	}
+	return joinNames(names)
+}

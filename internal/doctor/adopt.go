@@ -67,24 +67,22 @@ func (d *doctor) collectFiles(cands []*candidate, external func(string) bool) (a
 	return a, nil
 }
 
-func (d *doctor) settleCopies(s *firstRunState, ch *choice) ([]string, error) {
+func (d *doctor) settleCopies(s *firstRunState, ch *choice) error {
 	c := ch.cand
-	var links []string
-	for _, tool := range s.selected {
+	for _, tool := range ch.copyTools(s.selected) {
 		if !d.supports(tool, c.it.Kind) {
 			continue
 		}
 		units, _, err := d.exportFor(c, tool)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		linked, err := linkedCopies(units)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		if len(linked) > 0 {
+		if linked {
 			c.keepsOriginalFor(tool, keptLinked)
-			links = append(links, linked...)
 			continue
 		}
 		held, holds := ch.versions[tool]
@@ -97,7 +95,7 @@ func (d *doctor) settleCopies(s *firstRunState, ch *choice) ([]string, error) {
 		}
 		foreign, err := foreignFiles(sameFiles(units, held.Source))
 		if err != nil {
-			return nil, err
+			return err
 		}
 		switch {
 		case len(foreign) == 0:
@@ -107,27 +105,26 @@ func (d *doctor) settleCopies(s *firstRunState, ch *choice) ([]string, error) {
 			ch.replaces = append(ch.replaces, foreign...)
 		}
 	}
-	return links, nil
+	return nil
 }
 
-func linkedCopies(units []plan.Unit) ([]string, error) {
-	var links []string
+func linkedCopies(units []plan.Unit) (bool, error) {
 	for _, u := range units {
 		if u.Kind != manifest.UnitFile {
 			continue
 		}
-		link, linked, err := fsx.LinkedAncestor(u.Root, u.Path)
+		_, linked, err := fsx.LinkedAncestor(u.Root, u.Path)
 		if err != nil {
-			return nil, fmt.Errorf("check %s: %w", u.Path, err)
+			return false, fmt.Errorf("check %s: %w", u.Path, err)
 		}
 		if !linked {
 			continue
 		}
 		if _, err := os.Lstat(u.Path); err == nil {
-			links = append(links, link)
+			return true, nil
 		}
 	}
-	return links, nil
+	return false, nil
 }
 
 func foreignFiles(units []plan.Unit) ([]plan.SnapshotEntry, error) {

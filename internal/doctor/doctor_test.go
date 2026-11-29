@@ -27,7 +27,7 @@ import (
 )
 
 const (
-	applyChanges  = "Apply these changes"
+	applyChanges  = "Here is what PromptStor will do"
 	syncNow       = "Sync now"
 	handEdited    = "changed outside PromptStor"
 	keepSecret    = "Keep it anyway?"
@@ -88,6 +88,15 @@ func (s *script) Confirm(q string, def bool) (bool, error) {
 	return reply == "yes", nil
 }
 
+func (s *script) Pick(q string, rows []doctor.PickRow) ([]int, error) {
+	s.asked = append(s.asked, q)
+	chosen := make([]int, len(rows))
+	for i, row := range rows {
+		chosen[i] = row.Chosen
+	}
+	return chosen, nil
+}
+
 func (s *script) wasAsked(fragment string) bool {
 	return slices.ContainsFunc(s.asked, func(q string) bool { return strings.Contains(q, fragment) })
 }
@@ -128,7 +137,7 @@ func run(t *testing.T, env paths.Env, p doctor.Prompter, opt doctor.Options) (st
 
 func firstRun(t *testing.T, env paths.Env, answers ...answer) (string, *script) {
 	t.Helper()
-	s := &script{answers: append(answers, answer{applyChanges, "yes"})}
+	s := &script{answers: append(answers, answer{applyChanges, "Apply"})}
 	out, _ := run(t, env, s, doctor.Options{})
 	return out, s
 }
@@ -198,7 +207,7 @@ func findings(r drift.Report, kind drift.FindingKind) []drift.Finding {
 func TestDryRunWritesNothing(t *testing.T) {
 	env := fixtureHome(t)
 	before := testenv.TreeHash(t, env.Home)
-	out, _ := run(t, env, &script{answers: []answer{{applyChanges, "yes"}}}, doctor.Options{DryRun: true})
+	out, _ := run(t, env, &script{answers: []answer{{applyChanges, "Apply"}}}, doctor.Options{DryRun: true})
 	if after := testenv.TreeHash(t, env.Home); after != before {
 		t.Fatalf("first run --dry-run changed the home\n%s", out)
 	}
@@ -227,7 +236,7 @@ func TestFirstRunSnapshotBeforeLibraryWrite(t *testing.T) {
 		write(t, env.BackupDir(), "not a directory")
 		before := testenv.TreeHash(t, env.Home)
 		var out bytes.Buffer
-		s := &script{answers: []answer{{applyChanges, "yes"}}}
+		s := &script{answers: []answer{{applyChanges, "Apply"}}}
 		if _, err := doctor.Run(newEngine(t, env), s, &out, doctor.Options{}); err == nil {
 			t.Fatal("doctor went on without a snapshot")
 		}
@@ -243,7 +252,7 @@ func TestFirstRunSnapshotBeforeLibraryWrite(t *testing.T) {
 		}
 		defer held.Release()
 		var out bytes.Buffer
-		s := &script{answers: []answer{{applyChanges, "yes"}}}
+		s := &script{answers: []answer{{applyChanges, "Apply"}}}
 		if _, err := doctor.Run(newEngine(t, env), s, &out, doctor.Options{}); !errors.Is(err, fsx.ErrLocked) {
 			t.Fatalf("error %v, want the lock to be refused", err)
 		}
@@ -290,7 +299,7 @@ func TestFirstRunSnapshotBeforeLibraryWrite(t *testing.T) {
 
 func TestFirstRunPrimaryWinsOnConflict(t *testing.T) {
 	env := fixtureHome(t)
-	out, _ := firstRun(t, env)
+	out, s := firstRun(t, env)
 	style, found := libraryItem(t, env, library.KindRule, "Style")
 	if !found || !strings.Contains(style.Body, "Prefer short functions") {
 		t.Fatalf("library Style = %+v", style)
@@ -299,35 +308,8 @@ func TestFirstRunPrimaryWinsOnConflict(t *testing.T) {
 	if !strings.Contains(codex, "Prefer short functions and descriptive names.") || strings.Contains(codex, "Prefer long functions") {
 		t.Errorf("codex AGENTS.md does not follow the primary:\n%s", codex)
 	}
-	if !strings.Contains(out, "differs") || !strings.Contains(out, "+Prefer short functions and descriptive names.") {
-		t.Errorf("comparison or preview missing:\n%s", out)
-	}
-}
-
-func TestAnswerNoChangesNothingButLibraryAndSnapshot(t *testing.T) {
-	env := fixtureHome(t)
-	var before []string
-	for _, dir := range []string{".claude", ".codex", ".gemini", "notes"} {
-		before = append(before, testenv.TreeHash(t, filepath.Join(env.Home, dir)))
-	}
-	run(t, env, &script{answers: []answer{{applyChanges, "no"}}}, doctor.Options{})
-	for i, dir := range []string{".claude", ".codex", ".gemini", "notes"} {
-		if testenv.TreeHash(t, filepath.Join(env.Home, dir)) != before[i] {
-			t.Errorf("%s changed after answering no", dir)
-		}
-	}
-	if exists(env.ConfigFile()) {
-		t.Error("config saved after answering no")
-	}
-	if len(libraryItems(t, env)) == 0 {
-		t.Error("library not written")
-	}
-	state, err := os.ReadDir(env.StateDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(state) != 1 || state[0].Name() != "backups" {
-		t.Errorf("state dir holds %v, want only backups", state)
+	if !strings.Contains(out, "differs") || !strings.Contains(s.asked[len(s.asked)-1], "Different between agents   1 item, Claude Code's version replaces the others") {
+		t.Errorf("comparison or summary missing:\n%s\n%v", out, s.asked)
 	}
 }
 
@@ -364,7 +346,7 @@ func TestFirstRunKeepsImportLinesAndDoesNotDuplicateWhatTheyLoad(t *testing.T) {
 	for _, primary := range []string{"claude-code", "codex"} {
 		t.Run(primary, func(t *testing.T) {
 			env := fixtureHome(t)
-			run(t, env, &script{answers: []answer{{applyChanges, "yes"}}}, doctor.Options{Primary: primary})
+			run(t, env, &script{answers: []answer{{applyChanges, "Apply"}}}, doctor.Options{Primary: primary})
 			doc := read(t, claudeMD(env))
 			if !strings.Contains(doc, "@~/notes/review.md") {
 				t.Errorf("import line removed:\n%s", doc)
@@ -417,7 +399,7 @@ func TestProjectFirstRun(t *testing.T) {
 	root := testenv.Home(t, "testdata/project").Home
 	agents := filepath.Join(root, "AGENTS.md")
 	claude := filepath.Join(root, "CLAUDE.md")
-	s := &script{answers: []answer{{applyChanges, "yes"}}}
+	s := &script{answers: []answer{{applyChanges, "Apply"}}}
 	out, _ := run(t, env, s, doctor.Options{Project: root})
 	layer, err := library.LoadLayer(filepath.Join(root, ".promptstor"), library.LayerProject, library.LoadOptions{})
 	if err != nil {
@@ -487,29 +469,10 @@ func TestFirstRunNeverDeletesAnOriginalTheAgentAlreadyLoads(t *testing.T) {
 	}
 }
 
-func TestFirstRunAgainAfterNoReusesLibrary(t *testing.T) {
-	env := fixtureHome(t)
-	run(t, env, &script{answers: []answer{{applyChanges, "no"}}}, doctor.Options{})
-	ids := map[string]library.ID{}
-	for _, it := range libraryItems(t, env) {
-		ids[it.Name] = it.ID
-	}
-	firstRun(t, env)
-	after := libraryItems(t, env)
-	if len(after) != len(ids) {
-		t.Errorf("library grew from %d to %d items", len(ids), len(after))
-	}
-	for _, it := range after {
-		if ids[it.Name] != it.ID {
-			t.Errorf("%s changed id from %s to %s", it.Name, ids[it.Name], it.ID)
-		}
-	}
-}
-
 func TestFirstRunTurnsOnGuardsAndMCPWithoutAsking(t *testing.T) {
 	env := fixtureHome(t)
 	_, s := firstRun(t, env)
-	if !slices.Equal(s.asked, []string{"Which tool is your primary? Its version wins when tools disagree.", "Apply these changes?"}) {
+	if len(s.asked) != 2 || s.asked[0] != "Which tool is your primary? Its version wins when tools disagree." || !strings.HasPrefix(s.asked[1], applyChanges) {
 		t.Errorf("questions asked: %v", s.asked)
 	}
 	cfg, _, err := config.Load(env.ConfigFile())
@@ -544,7 +507,7 @@ func TestCodexHooksTrustNote(t *testing.T) {
 		}
 		return e, nil
 	}}
-	s := &script{answers: []answer{{applyChanges, "yes"}}}
+	s := &script{answers: []answer{{applyChanges, "Apply"}}}
 	if _, err := doctor.Run(newEngine(t, env), s, &out, opt); err != nil {
 		t.Fatalf("%v\n%s", err, out.String())
 	}
@@ -794,7 +757,7 @@ func TestKeepingASkillFileWithASecretAsksFirst(t *testing.T) {
 func TestKeepingAProjectHandEditWithASecretIsRefused(t *testing.T) {
 	env := fixtureHome(t)
 	root := testenv.Home(t, "testdata/project").Home
-	run(t, env, &script{answers: []answer{{applyChanges, "yes"}}}, doctor.Options{Project: root})
+	run(t, env, &script{answers: []answer{{applyChanges, "Apply"}}}, doctor.Options{Project: root})
 	agents := filepath.Join(root, "AGENTS.md")
 	if !strings.Contains(read(t, agents), "Use plan mode for large changes.") {
 		t.Fatalf("setup: %s", read(t, agents))
@@ -883,7 +846,7 @@ func TestRuntimeGrantPromotion(t *testing.T) {
 	root := testenv.Home(t, "testdata/project").Home
 	local := filepath.Join(root, ".claude", "settings.local.json")
 	write(t, local, "{\n  \"permissions\": {\n    \"allow\": [\"Bash(make lint)\"]\n  }\n}\n")
-	run(t, env, &script{answers: []answer{{applyChanges, "yes"}}}, doctor.Options{Project: root})
+	run(t, env, &script{answers: []answer{{applyChanges, "Apply"}}}, doctor.Options{Project: root})
 	projectReport := func() drift.Report {
 		r, err := drift.Check(newEngine(t, env), root)
 		if err != nil {

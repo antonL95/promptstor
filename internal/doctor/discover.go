@@ -68,6 +68,9 @@ func (d *doctor) choosePrimary(installed []string, counts map[string]int) (strin
 		}
 		return d.opt.Primary, nil
 	}
+	if len(installed) == 1 {
+		return installed[0], nil
+	}
 	def := 0
 	for i, tool := range installed {
 		best := installed[def]

@@ -51,7 +51,8 @@ func linkedOpencode(t *testing.T) (paths.Env, string, string, string) {
 func TestFirstRunWritesNoShadowCopyOfServersOpencodeAlreadyLoads(t *testing.T) {
 	env, _, linked, jsonc := linkedOpencode(t)
 
-	out, _ := firstRun(t, env)
+	out, _ := run(t, env, &script{}, doctor.Options{DryRun: true})
+	firstRun(t, env)
 
 	if got := read(t, jsonc); strings.Contains(got, "example-tracker") || strings.Contains(got, "docs.example.com") {
 		t.Errorf("opencode.jsonc holds a shadow copy:\n%s", got)
@@ -439,7 +440,7 @@ func TestChangedLoadedServerIsAConflictNotAWrite(t *testing.T) {
 	if code != 1 || !strings.Contains(check, "conflict: defined in "+linked) {
 		t.Errorf("doctor --check exit %d, want a conflict naming %s:\n%s", code, linked, check)
 	}
-	run(t, env, &script{answers: []answer{{syncNow, "yes"}, {applyChanges, "yes"}}}, doctor.Options{})
+	run(t, env, &script{answers: []answer{{syncNow, "yes"}, {applyChanges, "Apply"}}}, doctor.Options{})
 	if got := read(t, jsonc); got != before {
 		t.Errorf("opencode.jsonc was written after the conflict:\n%s", got)
 	}

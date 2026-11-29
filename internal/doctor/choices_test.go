@@ -41,6 +41,11 @@ func (p *onlyPrimary) Confirm(q string, _ bool) (bool, error) {
 	return false, fmt.Errorf("%w: %s", errAsked, q)
 }
 
+func (p *onlyPrimary) Pick(q string, _ []PickRow) ([]int, error) {
+	p.asked = append(p.asked, q)
+	return nil, fmt.Errorf("%w: %s", errAsked, q)
+}
+
 var fiveAgents = []string{adapter.Antigravity, adapter.ClaudeCode, adapter.Codex, adapter.GeminiCLI, adapter.OpenCode}
 
 func fiveAgentHome(t *testing.T) paths.Env {

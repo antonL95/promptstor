@@ -11,7 +11,7 @@ import (
 
 func TestFirstRunSharesASingleToolRuleWithEveryAgent(t *testing.T) {
 	for name, p := range map[string]func() doctor.Prompter{
-		"answers": func() doctor.Prompter { return &script{answers: []answer{{applyChanges, "yes"}}} },
+		"answers": func() doctor.Prompter { return &script{answers: []answer{{applyChanges, "Apply"}}} },
 		"yes":     func() doctor.Prompter { return doctor.LinePrompter(strings.NewReader(""), io.Discard, false, true) },
 	} {
 		t.Run(name, func(t *testing.T) {

@@ -124,8 +124,10 @@ func TestSandboxFirstRunWritesEachPermissionOnce(t *testing.T) {
 func TestSandboxFirstRunSharesDeniesAndKeepsAllows(t *testing.T) {
 	env := sandboxHome(t)
 	_, s := firstRun(t, env)
-	if s.wasAsked("Share") {
-		t.Errorf("doctor asked to share; asked %q", s.asked)
+	for _, q := range s.asked {
+		if !strings.Contains(q, choosePrimary) && !strings.HasPrefix(q, applyChanges) {
+			t.Errorf("doctor asked %q beside the primary and the summary", q)
+		}
 	}
 	for _, it := range libraryItems(t, env) {
 		if it.Kind != library.KindPermission {
@@ -214,14 +216,17 @@ func TestImportedDenyIsAcknowledgedForItsSourceTool(t *testing.T) {
 	}
 }
 
-func TestSharedDenyStillNeedsAckInTheNewAgents(t *testing.T) {
+func TestSharedDenyIsAcknowledgedForTheAgentsTheSummaryNames(t *testing.T) {
 	env := sandboxHome(t)
-	firstRun(t, env)
-	got := ackRequired(t, env)
-	for _, want := range []string{"codex Permissions from antigravity, claude-code, opencode", "gemini-cli Permissions from antigravity, claude-code, opencode"} {
-		if !got[want] {
-			t.Errorf("no acknowledgement asked for %s; asked for %v", want, got)
+	_, s := firstRun(t, env)
+	summary := s.asked[len(s.asked)-1]
+	for _, want := range []string{"Codex cannot enforce 1 deny.", "Gemini CLI enforces 1 deny only partly."} {
+		if !strings.Contains(summary, want) {
+			t.Errorf("summary lacks %q:\n%s", want, summary)
 		}
+	}
+	if got := ackRequired(t, env); len(got) != 0 {
+		t.Errorf("acknowledgements still asked after the summary named them: %v", got)
 	}
 }
 

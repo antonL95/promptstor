@@ -23,6 +23,8 @@ func (t *recordingTerminal) MakeRaw() (func() error, error) {
 
 func (t *recordingTerminal) Size() (int, int, error) { return 80, 24, nil }
 
+func (t *recordingTerminal) DiscardInput() error { return nil }
+
 func terminalDeps(t *testing.T, keys string) (Deps, *recordingTerminal) {
 	t.Helper()
 	d := firstRunHome(t)

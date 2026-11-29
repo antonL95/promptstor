@@ -19,6 +19,22 @@ type Prompter interface {
 	Select(q string, opts []string, def int) (int, error)
 	MultiSelect(q string, opts []string, defs []int) ([]int, error)
 	Confirm(q string, def bool) (bool, error)
+	Pick(q string, rows []PickRow) ([]int, error)
+}
+
+type PickRow struct {
+	Label   string
+	Options []string
+	Chosen  int
+	Details []string
+}
+
+func chosenOf(rows []PickRow) []int {
+	chosen := make([]int, len(rows))
+	for i, row := range rows {
+		chosen[i] = min(max(row.Chosen, 0), max(len(row.Options)-1, 0))
+	}
+	return chosen
 }
 
 type linePrompter struct {
@@ -115,6 +131,68 @@ func (p *linePrompter) Confirm(q string, def bool) (bool, error) {
 		}
 		p.printf("answer yes or no\n")
 	}
+}
+
+func (p *linePrompter) Pick(q string, rows []PickRow) ([]int, error) {
+	if err := p.ready(); err != nil {
+		return nil, err
+	}
+	if len(rows) == 0 {
+		return nil, nil
+	}
+	chosen := chosenOf(rows)
+	p.printf("%s\n", q)
+	for i, row := range rows {
+		shown := make([]string, len(row.Options))
+		for at, opt := range row.Options {
+			shown[at] = opt
+			if at == chosen[i] {
+				shown[at] = "[" + opt + "]"
+			}
+		}
+		p.printf("  %d) %s: %s\n", i+1, row.Label, strings.Join(shown, " | "))
+	}
+	if p.yes {
+		p.printf("%s: kept as shown (--yes)\n", q)
+		return chosen, nil
+	}
+	for {
+		line, err := p.ask("change with row=version, separated by commas [keep]: ")
+		if err != nil {
+			return nil, err
+		}
+		if line == "" {
+			return chosen, nil
+		}
+		if picked, ok := pickRows(line, rows, chosen); ok {
+			return picked, nil
+		}
+		p.printf("answer with row=version, for example 1=2 or %s=%s\n", rows[0].Label, rows[0].Options[0])
+	}
+}
+
+func pickRows(answer string, rows []PickRow, chosen []int) ([]int, bool) {
+	picked := slices.Clone(chosen)
+	labels := make([]string, len(rows))
+	for i, row := range rows {
+		labels[i] = row.Label
+	}
+	for part := range strings.SplitSeq(answer, ",") {
+		row, opt, found := strings.Cut(part, "=")
+		if !found {
+			return nil, false
+		}
+		at, ok := pick(strings.TrimSpace(row), labels)
+		if !ok {
+			return nil, false
+		}
+		version, ok := pick(strings.TrimSpace(opt), rows[at].Options)
+		if !ok {
+			return nil, false
+		}
+		picked[at] = version
+	}
+	return picked, true
 }
 
 func (p *linePrompter) ready() error {

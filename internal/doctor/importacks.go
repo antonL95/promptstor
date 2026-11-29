@@ -21,6 +21,16 @@ func (d *doctor) acknowledgeImported(s *firstRunState) error {
 			added = true
 		}
 	}
+	for _, ch := range s.choices.items {
+		if !sharedDeny(ch) || !ch.cand.kept() || !ch.cand.stored {
+			continue
+		}
+		hash := library.ContentHash(ch.cand.it)
+		for _, tool := range union(ch.partly, ch.unsupported) {
+			acks.Add(policy.Ack{ItemID: ch.cand.it.ID, Tool: tool, Hash: hash, At: d.now().UTC()})
+			added = true
+		}
+	}
 	if added {
 		s.importAcks = &acks
 	}
