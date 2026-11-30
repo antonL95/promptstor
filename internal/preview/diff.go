@@ -12,6 +12,19 @@ type edit struct {
 	line string
 }
 
+type Edit struct {
+	Op   byte
+	Line string
+}
+
+func Edits(before, after []byte) []Edit {
+	var edits []Edit
+	for _, e := range diffLines(splitLines(string(before)), splitLines(string(after))) {
+		edits = append(edits, Edit{Op: e.op, Line: e.line})
+	}
+	return edits
+}
+
 func UnifiedDiff(path string, before, after []byte) string {
 	edits := diffLines(splitLines(string(before)), splitLines(string(after)))
 	var out strings.Builder

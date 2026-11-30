@@ -1,7 +1,6 @@
 package doctor
 
 import (
-	"cmp"
 	"fmt"
 	"slices"
 
@@ -14,14 +13,7 @@ import (
 	"github.com/antonL95/promptstor/internal/preview"
 )
 
-const (
-	questionGrant        = "Promote runtime grant %s (%s, %s) into the library?"
-	questionAck          = "Acknowledge %s for %s (%s)?"
-	questionSync         = "Sync now?"
-	questionRemoveCopy   = "Remove PromptStor's copy of %s in %s? It overrides a different version that %s loads first, and a snapshot is taken before it is removed."
-	questionStopManaging = "Stop managing %s in %s? The text stays and keeps overriding %s."
-	otherDefinition      = "the other definition"
-)
+const questionSync = "Sync now?"
 
 type staged struct {
 	items        []stagedItem
@@ -77,10 +69,8 @@ func (d *doctor) reviewInOrder(r drift.Report, kept policy.KeptCopies) (int, err
 		}
 	}
 	s := newStaged(d.e.Acks.List, kept)
-	for _, f := range r.Findings {
-		if err := d.resolve(f, &s); err != nil {
-			return 0, err
-		}
+	if err := d.resolveAll(r, &s); err != nil {
+		return 0, err
 	}
 	if err := d.saveKept(s); err != nil {
 		return 0, err
@@ -186,12 +176,34 @@ func (d *doctor) reportNotes(r drift.Report) {
 	}
 }
 
-func (d *doctor) resolve(f drift.Finding, s *staged) error {
+func (d *doctor) resolveAll(r drift.Report, s *staged) error {
+	source, err := d.driftSource(s.kept)
+	if err != nil {
+		return err
+	}
+	asked, total := 0, 0
+	for _, f := range r.Findings {
+		if asksDecision(f, s.kept) {
+			total++
+		}
+	}
+	for _, f := range r.Findings {
+		if asksDecision(f, s.kept) {
+			asked++
+		}
+		if err := d.resolve(f, s, asking{source: source, position: positionOf(asked, total)}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (d *doctor) resolve(f drift.Finding, s *staged, a asking) error {
 	switch f.Kind {
 	case drift.KindHandEdit:
-		return d.resolveHandEdit(f, s)
+		return d.resolveHandEdit(f, s, a)
 	case drift.KindRuntimeGrant:
-		ok, err := d.p.Confirm(fmt.Sprintf(questionGrant, f.Name, f.Tool, f.Path), false)
+		ok, err := d.askYesNo(a.grant(f), false)
 		if err != nil {
 			return err
 		}
@@ -199,7 +211,7 @@ func (d *doctor) resolve(f drift.Finding, s *staged) error {
 			s.grants = append(s.grants, f)
 		}
 	case drift.KindAckRequired:
-		ok, err := d.p.Confirm(fmt.Sprintf(questionAck, f.Name, f.Tool, f.Detail), false)
+		ok, err := d.askYesNo(a.ack(f), false)
 		if err != nil {
 			return err
 		}
@@ -207,7 +219,7 @@ func (d *doctor) resolve(f drift.Finding, s *staged) error {
 			return d.acknowledge(f, s)
 		}
 	case drift.KindSharedConflict, drift.KindInfo:
-		return d.resolveCopy(f, s)
+		return d.resolveCopy(f, s, a)
 	}
 	return nil
 }
@@ -224,16 +236,12 @@ func asksAboutCopy(f drift.Finding, kept policy.KeptCopies) bool {
 	return !adopted || !kept.Has(copyDecision(f))
 }
 
-func (d *doctor) resolveCopy(f drift.Finding, s *staged) error {
+func (d *doctor) resolveCopy(f drift.Finding, s *staged, a asking) error {
 	if !asksAboutCopy(f, s.kept) {
 		return nil
 	}
 	adopted, decision := adapter.AdoptedCopy(f.Detail), copyDecision(f)
-	question, release := fmt.Sprintf(questionRemoveCopy, f.Name, f.Copy, f.Tool), true
-	if adopted {
-		question, release = fmt.Sprintf(questionStopManaging, f.Name, f.Copy, cmp.Or(f.Overrides, otherDefinition)), false
-	}
-	ok, err := d.p.Confirm(question, release)
+	ok, err := d.askYesNo(a.copyOf(f), !adopted)
 	switch {
 	case err != nil:
 		return err

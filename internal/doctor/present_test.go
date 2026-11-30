@@ -76,6 +76,11 @@ func (p *presenting) Drift(v doctor.DriftView, actions []string, _ int) (int, er
 	return max(slices.Index(actions, "Cancel"), 0), nil
 }
 
+func (p *presenting) Decide(_ doctor.DecisionView, _ []string, def int) (int, error) {
+	p.calls = append(p.calls, "decide")
+	return def, nil
+}
+
 func TestFirstRunUsesPresenterSpinners(t *testing.T) {
 	env := fixtureHome(t)
 	p := present(t)

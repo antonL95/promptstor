@@ -66,6 +66,7 @@ type driftSource struct {
 	kept    policy.KeptCopies
 	changes []plan.FileChange
 	choices map[drift.Finding]string
+	hidden  map[library.ID]bool
 }
 
 func (d *doctor) driftSource(kept policy.KeptCopies) (driftSource, error) {
@@ -92,6 +93,7 @@ func (d *doctor) driftSource(kept policy.KeptCopies) (driftSource, error) {
 		items:   items,
 		kept:    kept,
 		changes: p.Changes,
+		hidden:  p.Hidden,
 	}, nil
 }
 

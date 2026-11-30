@@ -29,15 +29,16 @@ import (
 const (
 	applyChanges  = "Here is what PromptStor will do"
 	syncNow       = "Sync now"
-	handEdited    = "changed outside PromptStor"
+	handEdited    = "was edited by hand"
 	keepSecret    = "Keep it anyway?"
-	promoteGrant  = "Promote runtime grant"
-	acknowledge   = "Acknowledge"
+	promoteGrant  = "Add the runtime grant"
+	acknowledge   = "needs your OK"
 	choosePrimary = "use most"
 	whatNow       = "What now?"
 	cancel        = "Cancel"
 	showChanges   = "Show what would change"
 	saveChoices   = "Save my choices"
+	editRemoved   = "Keep my edit, PromptStor stops managing it here"
 )
 
 type answer struct{ question, reply string }
@@ -58,6 +59,9 @@ func (s *script) reply(q string) (string, bool) {
 }
 
 func (s *script) Select(q string, opts []string, def int) (int, error) {
+	if strings.Contains(q, keepSecret) {
+		q = keepSecret
+	}
 	reply, found := s.reply(q)
 	if !found && q == whatNow {
 		return s.driftMenu(opts), nil
@@ -65,7 +69,7 @@ func (s *script) Select(q string, opts []string, def int) (int, error) {
 	if !found {
 		return def, nil
 	}
-	if at := slices.Index(opts, reply); at >= 0 {
+	if at := slices.IndexFunc(opts, func(opt string) bool { return opt == reply || strings.EqualFold(opt, reply) }); at >= 0 {
 		return at, nil
 	}
 	return 0, fmt.Errorf("question %q has no option %q in %v", q, reply, opts)
@@ -258,7 +262,7 @@ func TestDryRunWritesNothing(t *testing.T) {
 	write(t, claudeMD(env), strings.Replace(read(t, claudeMD(env)), "before every commit", "twice", 1))
 	write(t, filepath.Join(env.LibraryDir(), "permissions", "secrets.yaml"), "promptstor:\n  id: ps_0000000000000000000000DR01\ndeny_paths:\n  - ~/.ssh/**\n")
 	before = testenv.TreeHash(t, env.Home)
-	s := &script{answers: []answer{{handEdited, "Keep the hand edit (pull it into the library)"}, {promoteGrant, "yes"}, {acknowledge, "yes"}, {syncNow, "yes"}}}
+	s := &script{answers: []answer{{handEdited, keepMyEdit}, {promoteGrant, "yes"}, {acknowledge, "yes"}, {syncNow, "yes"}}}
 	out, _ = run(t, env, s, doctor.Options{DryRun: true})
 	if after := testenv.TreeHash(t, env.Home); after != before {
 		t.Fatalf("later run --dry-run changed the home\n%s", out)
@@ -571,7 +575,7 @@ func TestHandEditPullUpdatesLibrary(t *testing.T) {
 	env := fixtureHome(t)
 	firstRun(t, env)
 	write(t, claudeMD(env), strings.Replace(read(t, claudeMD(env)), "Run the full test suite before every commit.", "Run the full test suite twice.", 1))
-	s := &script{answers: []answer{{handEdited, "Keep the hand edit (pull it into the library)"}, {syncNow, "yes"}}}
+	s := &script{answers: []answer{{handEdited, keepMyEdit}, {syncNow, "yes"}}}
 	run(t, env, s, doctor.Options{})
 	testing, _ := libraryItem(t, env, library.KindRule, "Testing")
 	if !strings.Contains(testing.Body, "twice") {
@@ -608,7 +612,7 @@ func TestHandEditNeverDecidedSilently(t *testing.T) {
 		t.Errorf("--yes exit %d, want the block kept:\n%s", code, read(t, claudeMD(env)))
 	}
 
-	s = &script{answers: []answer{{handEdited, "Overwrite with the library"}, {syncNow, "yes"}}}
+	s = &script{answers: []answer{{handEdited, putBack}, {syncNow, "yes"}}}
 	overwritten, _ := run(t, env, s, doctor.Options{})
 	if strings.Contains(read(t, claudeMD(env)), "twice") {
 		t.Errorf("overwrite kept the hand edit:\n%s", overwritten)
@@ -623,7 +627,7 @@ func TestHandEditedFileBeingRemovedIsKeptOrRemovedOnRequest(t *testing.T) {
 		reply   string
 		removed bool
 	}{
-		"keep":   {reply: "Keep the hand edit (stop managing it)"},
+		"keep":   {reply: editRemoved},
 		"remove": {reply: "Remove it anyway", removed: true},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -665,7 +669,7 @@ func TestKeepingAHandEditWithASecretAsksFirst(t *testing.T) {
 			if keep {
 				reply = "yes"
 			}
-			s := &script{answers: []answer{{handEdited, "Keep the hand edit (pull it into the library)"}, {keepSecret, reply}, {syncNow, "yes"}}}
+			s := &script{answers: []answer{{handEdited, keepMyEdit}, {keepSecret, reply}, {syncNow, "yes"}}}
 
 			out, code := run(t, env, s, doctor.Options{})
 
@@ -722,7 +726,7 @@ func TestKeepingAServerEditWithASecretMovesItToAReference(t *testing.T) {
 	if !strings.Contains(read(t, state), "fixture-literal-value-0006") {
 		t.Fatalf("setup: %s", read(t, state))
 	}
-	s := &script{answers: []answer{{handEdited, "Keep the hand edit (pull it into the library)"}, {syncNow, "yes"}}}
+	s := &script{answers: []answer{{handEdited, keepMyEdit}, {syncNow, "yes"}}}
 
 	out, code := run(t, env, s, doctor.Options{})
 
@@ -762,7 +766,7 @@ func TestMovedHeaderSecretsGetAVariablePerServer(t *testing.T) {
 		edited = strings.Replace(edited, `"url": "https://`+host+`.example.com/mcp"`, `"url": "https://`+host+`.example.com/mcp", "headers": {"Authorization": "Bearer fixture-`+host+`-0007"}`, 1)
 	}
 	write(t, state, edited)
-	s := &script{answers: []answer{{handEdited, "Keep the hand edit (pull it into the library)"}, {syncNow, "yes"}}}
+	s := &script{answers: []answer{{handEdited, keepMyEdit}, {syncNow, "yes"}}}
 
 	out, _ := run(t, env, s, doctor.Options{})
 
@@ -793,7 +797,7 @@ func TestKeepingASkillFileWithASecretAsksFirst(t *testing.T) {
 		t.Fatalf("setup: %s", read(t, helper))
 	}
 	write(t, helper, "#!/bin/sh\nAPI_TOKEN=fixture-literal-value-0002 ./deploy\n")
-	s := &script{answers: []answer{{handEdited, "Keep the hand edit (pull it into the library)"}, {keepSecret, "no"}, {syncNow, "yes"}}}
+	s := &script{answers: []answer{{handEdited, keepMyEdit}, {keepSecret, "no"}, {syncNow, "yes"}}}
 
 	out, _ := run(t, env, s, doctor.Options{})
 
@@ -817,7 +821,7 @@ func TestKeepingAProjectHandEditWithASecretIsRefused(t *testing.T) {
 	write(t, agents, edited)
 	layer := filepath.Join(root, ".promptstor")
 	before := testenv.TreeHash(t, layer)
-	s := &script{answers: []answer{{handEdited, "Keep the hand edit (pull it into the library)"}, {keepSecret, "yes"}, {syncNow, "yes"}}}
+	s := &script{answers: []answer{{handEdited, keepMyEdit}, {keepSecret, "yes"}, {syncNow, "yes"}}}
 
 	out, code := run(t, env, s, doctor.Options{Project: root})
 
@@ -868,7 +872,7 @@ func TestKeepingAHandEditPullsStructuredItems(t *testing.T) {
 			}
 			edited := strings.Replace(read(t, path), c.from, c.to, 1)
 			write(t, path, edited)
-			s := &script{answers: []answer{{handEdited, "Keep the hand edit (pull it into the library)"}, {syncNow, "yes"}}}
+			s := &script{answers: []answer{{handEdited, keepMyEdit}, {syncNow, "yes"}}}
 
 			out, code := run(t, env, s, doctor.Options{})
 

@@ -15,9 +15,9 @@ type refusing struct {
 	asked []string
 }
 
-func (p *refusing) Confirm(q string, _ bool) (bool, error) {
+func (p *refusing) Select(q string, _ []string, def int) (int, error) {
 	p.asked = append(p.asked, q)
-	return false, nil
+	return def, nil
 }
 
 func TestDecideAsksOnlyWhatIsStillOpen(t *testing.T) {

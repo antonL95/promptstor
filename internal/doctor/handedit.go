@@ -1,7 +1,6 @@
 package doctor
 
 import (
-	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -13,12 +12,11 @@ import (
 )
 
 const (
-	questionHandEdit = "%s was changed outside PromptStor (%s). What should happen?"
-	handLeave        = "Leave it blocked"
-	handPull         = "Keep the hand edit (pull it into the library)"
-	handOverwrite    = "Overwrite with the library"
-	handRelease      = "Keep the hand edit (stop managing it)"
-	handRemove       = "Remove it anyway"
+	handLeave     = "Decide later (this file is not synced until then)"
+	handPull      = "Keep my edit, every agent gets it"
+	handOverwrite = "Put the library version back"
+	handRelease   = "Keep my edit, PromptStor stops managing it here"
+	handRemove    = "Remove it anyway"
 
 	warnSecretEdit      = "The hand edit in %s looks like it holds a secret. Keeping it stores that text in the library (%s) and keeps the item only in %s, written to %s.\n"
 	warnLosesOne        = "%s loses this %s; its section is removed on the next sync.\n"
@@ -41,12 +39,16 @@ var (
 	removalOptions  = []string{handLeave, handRelease, handRemove}
 )
 
-func (d *doctor) resolveHandEdit(f drift.Finding, s *staged) error {
+func (d *doctor) resolveHandEdit(f drift.Finding, s *staged, a asking) error {
 	options := handEditOptions
 	if f.Removal {
 		options = removalOptions
 	}
-	at, err := d.p.Select(fmt.Sprintf(questionHandEdit, d.path(f.Path), f.Detail), options, 0)
+	view, err := a.handEdit(f)
+	if err != nil {
+		return err
+	}
+	at, err := d.ask(view, options, 0)
 	if err != nil {
 		return err
 	}
@@ -55,7 +57,7 @@ func (d *doctor) resolveHandEdit(f drift.Finding, s *staged) error {
 	case handLeave:
 		s.unresolved++
 	case handPull:
-		return d.keepHandEdit(f, s)
+		return d.keepHandEdit(f, s, view)
 	case handRelease:
 		s.releaseUnits = append(s.releaseUnits, unit)
 	case handOverwrite, handRemove:
@@ -64,7 +66,7 @@ func (d *doctor) resolveHandEdit(f drift.Finding, s *staged) error {
 	return nil
 }
 
-func (d *doctor) keepHandEdit(f drift.Finding, s *staged) error {
+func (d *doctor) keepHandEdit(f drift.Finding, s *staged, view DecisionView) error {
 	items, err := d.pullUnit(f)
 	if err != nil {
 		d.w.printf("cannot pull %s into the library: %v\n", d.path(f.Path), err)
@@ -72,7 +74,7 @@ func (d *doctor) keepHandEdit(f drift.Finding, s *staged) error {
 		return nil
 	}
 	if slices.ContainsFunc(items, func(si stagedItem) bool { return holdsSecret(si.it) }) {
-		kept, err := d.keepSecret(f, items)
+		kept, err := d.keepSecret(f, items, view)
 		if err != nil || !kept {
 			s.unresolved++
 			return err
@@ -93,7 +95,7 @@ func (d *doctor) keepHandEdit(f drift.Finding, s *staged) error {
 	return nil
 }
 
-func (d *doctor) keepSecret(f drift.Finding, items []stagedItem) (bool, error) {
+func (d *doctor) keepSecret(f drift.Finding, items []stagedItem, view DecisionView) (bool, error) {
 	if slices.ContainsFunc(items, func(si stagedItem) bool { return si.it.Layer == library.LayerProject }) {
 		d.w.printf(refuseProjectSecret, d.path(f.Path))
 		return false, nil
@@ -119,7 +121,7 @@ func (d *doctor) keepSecret(f drift.Finding, items []stagedItem) (bool, error) {
 	default:
 		d.w.printf(warnLoseMany, strings.Join(losing, " and "), kindLabel(items[0].it.Kind))
 	}
-	return d.p.Confirm(questionKeepSecret, false)
+	return d.askYesNo(DecisionView{Position: view.Position, Title: view.Title, Where: view.Where, Detail: questionKeepSecret}, false)
 }
 
 func (d *doctor) receivers(it library.Item, except []string) []string {

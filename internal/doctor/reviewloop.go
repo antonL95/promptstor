@@ -17,6 +17,7 @@ const (
 	optionSyncLater  = "Sync the %s now, decide later"
 	optionSync       = "Sync %s"
 	optionSave       = "Save my choices"
+	optionRecords    = "Update PromptStor's records (no files change)"
 	optionShow       = "Show what would change"
 	closingHeldOne   = "\n1 hand edit is left as it is; nothing is synced until it is resolved.\n"
 	closingHeld      = "\n%d hand edits are left as they are; nothing is synced until they are resolved.\n"
@@ -97,8 +98,10 @@ func (st *reviewState) menu(changes []plan.FileChange) []reviewOption {
 		menu = append(menu, reviewOption{fmt.Sprintf(optionSyncLater, counted(files, "file")), reviewSync})
 	case files > 0:
 		menu = append(menu, reviewOption{fmt.Sprintf(optionSync, counted(files, "file")), reviewSync})
-	case !st.staged.empty() || st.staged.keptChanged || st.unrecorded(changes):
+	case !st.staged.empty() || st.staged.keptChanged:
 		menu = append(menu, reviewOption{optionSave, reviewSave})
+	case st.unrecorded(changes):
+		menu = append(menu, reviewOption{optionRecords, reviewSave})
 	}
 	if len(menu) == 0 {
 		return nil
@@ -118,7 +121,7 @@ func (d *doctor) reviewLoop(r drift.Report, kept policy.KeptCopies) (int, error)
 		if err != nil {
 			return 0, err
 		}
-		st.source.changes = planned.Changes
+		st.source.changes, st.source.hidden = planned.Changes, planned.Hidden
 		view := driftView(st.report, st.source)
 		menu := st.menu(planned.Changes)
 		if d.opt.DryRun || len(menu) == 0 {
@@ -224,10 +227,11 @@ func (d *doctor) printHeld(held int, one, many string) {
 }
 
 func (d *doctor) decideOpen(st *reviewState) error {
-	for _, f := range st.undecided() {
+	open := st.undecided()
+	for at, f := range open {
 		before := st.staged
 		before.acks.List = slices.Clone(before.acks.List)
-		if err := d.resolve(f, &st.staged); err != nil {
+		if err := d.resolve(f, &st.staged, asking{source: st.source, position: positionOf(at+1, len(open))}); err != nil {
 			return err
 		}
 		st.choices[f] = choiceMade(f, before, st.staged)

@@ -18,6 +18,7 @@ type Presenter interface {
 	Review(diffs []DiffView) ([]int, error)
 	Result(v ResultView)
 	Drift(v DriftView, actions []string, def int) (int, error)
+	Decide(v DecisionView, options []string, def int) (int, error)
 }
 
 func (d *doctor) presenter() (Presenter, bool) {

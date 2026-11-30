@@ -163,7 +163,7 @@ func TestOwnedCopyThatDiffersNamesTheFileItOverrides(t *testing.T) {
 
 func TestDoctorRemembersANoToStopManaging(t *testing.T) {
 	env, linked, jsonc := adoptedCopyBesideDotfiles(t)
-	question := stopManaging + " tracker in " + jsonc
+	question := stopManaging + " tracker?\n  in " + shown(env, jsonc)
 
 	first := &script{answers: []answer{{stopManaging, "no"}, {syncNow, "yes"}}}
 	run(t, env, first, doctor.Options{})
@@ -209,7 +209,7 @@ func TestYesDoesNotRememberANoToStopManaging(t *testing.T) {
 	}
 	later := &script{}
 	run(t, env, later, doctor.Options{})
-	if !later.wasAsked(stopManaging + " tracker in " + jsonc) {
+	if !later.wasAsked(stopManaging + " tracker?\n  in " + shown(env, jsonc)) {
 		t.Errorf("not asked after a --yes run: %v", later.asked)
 	}
 }
@@ -350,7 +350,7 @@ func TestAdoptedCopyEqualToTheLibraryStaysManagedUntilAsked(t *testing.T) {
 			if read(t, jsonc) != before {
 				t.Errorf("the adopted copy changed:\n%s", read(t, jsonc))
 			}
-			question := stopManaging + " tracker in " + jsonc + "? The text stays and keeps overriding " + linked
+			question := stopManaging + " tracker?\n  in " + shown(env, jsonc) + ", opencode\n  The text stays and keeps overriding " + shown(env, linked) + "."
 			if !c.yes && !s.wasAsked(question) {
 				t.Errorf("questions %v, want %q", s.asked, question)
 			}
@@ -386,7 +386,7 @@ func TestDoctorStopsManagingAnAdoptedCopyOnlyWhenAsked(t *testing.T) {
 				run(t, env, doctor.LinePrompter(strings.NewReader(""), io.Discard, false, true), doctor.Options{Yes: true})
 			} else {
 				run(t, env, s, doctor.Options{})
-				question := "Stop managing tracker in " + jsonc + "? The text stays and keeps overriding " + linked
+				question := "Stop managing tracker?\n  in " + shown(env, jsonc) + ", opencode\n  The text stays and keeps overriding " + shown(env, linked) + "."
 				if !s.wasAsked(question) || s.wasAsked(removeCopy) {
 					t.Errorf("questions %v, want %q", s.asked, question)
 				}
@@ -422,7 +422,7 @@ func TestRemoveCopyQuestionKeepsAPathWithSpaces(t *testing.T) {
 
 	run(t, env, s, doctor.Options{})
 
-	if !s.wasAsked(removeCopy + " of tracker in " + jsonc + "?") {
+	if !s.wasAsked(removeCopy + " of tracker?\n  in " + shown(env, jsonc) + ", opencode\n") {
 		t.Errorf("questions %v, want the full path %s", s.asked, jsonc)
 	}
 }

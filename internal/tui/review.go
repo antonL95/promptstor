@@ -120,35 +120,52 @@ func (p *Prompter) renderDiff(position string, diff doctor.DiffView, selected in
 			shown = append(shown, at)
 		}
 	}
-	side := (width - boxGap*(len(shown)-1)) / len(shown)
-	stacked := side < minSideBox
-	if stacked {
-		side = width
-	}
-	bodies := make([][]string, len(shown))
-	inner, tallest := 0, 0
+	side, stacked := boxColumns(width, len(shown))
+	boxes := make([]box, len(shown))
 	for index, at := range shown {
-		bodies[index] = p.boxBody(diff, at, selected, side-boxFrame, layout.limit)
-		for _, line := range bodies[index] {
+		boxes[index] = box{border: st.gray.GetForeground(), body: p.boxBody(diff, at, selected, side-boxFrame, layout.limit)}
+		if at == selected {
+			boxes[index].border = st.fuchsia
+		}
+	}
+	return header + "\n" + joinedBoxes(boxes, stacked)
+}
+
+type box struct {
+	border color.Color
+	body   []string
+}
+
+func boxColumns(width, count int) (side int, stacked bool) {
+	side = (width - boxGap*(count-1)) / count
+	if side < minSideBox {
+		return width, true
+	}
+	return side, false
+}
+
+func joinedBoxes(boxes []box, stacked bool) string {
+	inner, tallest := 0, 0
+	for _, b := range boxes {
+		for _, line := range b.body {
 			inner = max(inner, lipgloss.Width(line))
 		}
-		tallest = max(tallest, len(bodies[index]))
+		tallest = max(tallest, len(b.body))
 	}
-	boxes := make([]string, 0, 2*len(shown))
-	for index, at := range shown {
-		body := bodies[index]
+	drawn := make([]string, 0, 2*len(boxes))
+	for index, b := range boxes {
 		if !stacked {
-			body = append(body, make([]string, tallest-len(body))...)
+			b.body = append(b.body, make([]string, tallest-len(b.body))...)
 			if index > 0 {
-				boxes = append(boxes, strings.Repeat(" ", boxGap))
+				drawn = append(drawn, strings.Repeat(" ", boxGap))
 			}
 		}
-		boxes = append(boxes, versionBox(st, at == selected, body, inner+boxFrame))
+		drawn = append(drawn, bordered(b, inner+boxFrame))
 	}
 	if stacked {
-		return header + "\n" + strings.Join(boxes, "\n")
+		return strings.Join(drawn, "\n")
 	}
-	return header + "\n" + lipgloss.JoinHorizontal(lipgloss.Top, boxes...)
+	return lipgloss.JoinHorizontal(lipgloss.Top, drawn...)
 }
 
 func (p *Prompter) boxBody(diff doctor.DiffView, at, selected, room, limit int) []string {
@@ -213,15 +230,11 @@ func versionLines(st styles, version doctor.DiffVersion, own []string, colour co
 	return lines
 }
 
-func versionBox(st styles, selected bool, body []string, width int) string {
-	border := st.gray.GetForeground()
-	if selected {
-		border = st.fuchsia
-	}
+func bordered(b box, width int) string {
 	return lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
-		BorderForeground(border).
+		BorderForeground(b.border).
 		Padding(0, 1).
 		Width(width).
-		Render(strings.Join(body, "\n"))
+		Render(strings.Join(b.body, "\n"))
 }

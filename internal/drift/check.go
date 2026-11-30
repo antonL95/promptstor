@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	detailHandEdit  = "changed outside promptstor"
+	DetailHandEdit  = "changed outside promptstor"
 	detailNotOnDisk = "not on disk"
 	detailUnwritten = "not written yet"
 	detailReplace   = "differs from the library"
@@ -223,7 +223,7 @@ func (c checker) handEditDetail(tools, root, path string, kind manifest.UnitKind
 			}
 		}
 	}
-	return detailHandEdit
+	return DetailHandEdit
 }
 
 func (c checker) adapter(tool string) (adapter.Adapter, bool) {

@@ -21,6 +21,8 @@ func (p inlinePresenter) Result(ResultView) {}
 
 func (p inlinePresenter) Drift(DriftView, []string, int) (int, error) { return 0, errAsked }
 
+func (p inlinePresenter) Decide(DecisionView, []string, int) (int, error) { return 0, errAsked }
+
 func (p inlinePresenter) Progress(_ string, _ bool, run func() error) error {
 	err := run()
 	p.during()

@@ -1,0 +1,7 @@
+2 of 2  Codex needs your OK for the deny no-curl-pipe
+        deny commands cannot be expressed
+
+  Yes
+▌ No                          
+
+↑↓ move  enter choose  esc cancel

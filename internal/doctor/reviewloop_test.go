@@ -207,7 +207,7 @@ func TestSaveCoversChangesThatOnlyUpdateTheRecords(t *testing.T) {
 	env := fixByHandHome(t)
 	recorded := forgottenCodexSection(t, env)
 	codex := read(t, codexMD(env))
-	m := picking(nil, saveChoices)
+	m := picking(nil, updateRecords)
 
 	out, code := run(t, env, m, doctor.Options{})
 
@@ -282,7 +282,7 @@ func TestReviewYesWritesWhatItWroteBefore(t *testing.T) {
 }
 
 func TestReviewCancelWritesNothing(t *testing.T) {
-	answers := []answer{{handEdited, "Overwrite with the library"}, {acknowledge, "yes"}}
+	answers := []answer{{handEdited, putBack}, {acknowledge, "yes"}}
 	cases := map[string]struct {
 		picks []string
 		code  int
@@ -330,11 +330,16 @@ func TestReviewCancelledDecisionWritesNothing(t *testing.T) {
 
 type cancelling struct{ *menus }
 
-func (c *cancelling) Confirm(string, bool) (bool, error) { return false, doctor.ErrCancelled }
+func (c *cancelling) Select(q string, opts []string, def int) (int, error) {
+	if q == whatNow {
+		return c.menus.Select(q, opts, def)
+	}
+	return 0, doctor.ErrCancelled
+}
 
 func TestDecideSkipsAnsweredDecisions(t *testing.T) {
 	env := driftedHome(t)
-	m := picking([]answer{{handEdited, "Leave it blocked"}, {acknowledge, "yes"}}, "Decide ", cancel)
+	m := picking([]answer{{handEdited, decideLater}, {acknowledge, "yes"}}, "Decide ", cancel)
 
 	out, _ := run(t, env, m, doctor.Options{})
 
@@ -344,7 +349,7 @@ func TestDecideSkipsAnsweredDecisions(t *testing.T) {
 	if optionStarting(m.shown[0], "Decide the 3 things") != 0 || optionStarting(m.shown[1], "Decide ") >= 0 {
 		t.Errorf("menus %q", m.shown)
 	}
-	for _, row := range []string{"CLAUDE.md edited by hand in Claude Code  chosen: Leave it blocked\n", "secrets: new deny, Codex needs your OK  chosen: yes\n"} {
+	for _, row := range []string{"CLAUDE.md edited by hand in Claude Code  chosen: Decide later (this file is not synced until then)\n", "secrets: new deny, Codex needs your OK  chosen: yes\n"} {
 		if !strings.Contains(out, row) {
 			t.Errorf("no row %q:\n%s", row, out)
 		}
@@ -353,7 +358,7 @@ func TestDecideSkipsAnsweredDecisions(t *testing.T) {
 
 func TestSyncCountComesFromThePlanAfterDecisions(t *testing.T) {
 	env := driftedHome(t)
-	m := picking([]answer{{handEdited, "Overwrite with the library"}, {acknowledge, "yes"}}, "Decide ", "Sync ")
+	m := picking([]answer{{handEdited, putBack}, {acknowledge, "yes"}}, "Decide ", "Sync ")
 
 	out, code := run(t, env, m, doctor.Options{})
 
@@ -408,7 +413,7 @@ func TestReviewWithAnUndecidedEditAndNothingElseSaysItIsLeft(t *testing.T) {
 	firstRun(t, env)
 	editedClaude(t, env)
 	before := testenv.TreeHash(t, env.Home)
-	m := picking([]answer{{handEdited, "Leave it blocked"}}, "Decide ")
+	m := picking([]answer{{handEdited, decideLater}}, "Decide ")
 
 	out, code := run(t, env, m, doctor.Options{})
 
@@ -425,7 +430,7 @@ func TestKeptHandEditIsCountedAndShownBeforeItIsStored(t *testing.T) {
 	firstRun(t, env)
 	editedClaude(t, env)
 	library := testenv.TreeHash(t, env.LibraryDir())
-	pull := []answer{{handEdited, "Keep the hand edit (pull it into the library)"}}
+	pull := []answer{{handEdited, keepMyEdit}}
 
 	preview, _ := run(t, env, picking(pull, "Decide ", showChanges, cancel), doctor.Options{})
 

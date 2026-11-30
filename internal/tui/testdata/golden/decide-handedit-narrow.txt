@@ -1,0 +1,18 @@
+1 of 2  commit-style was edited by hand
+        in ~/.claude/CLAUDE.md, Claude Code
+╭──────────────────────────────╮
+│ library                      │
+│ Write subject in imperative. │
+│ Keep it under 50 chars.      │
+╰──────────────────────────────╯
+╭──────────────────────────────╮
+│ your edit                    │
+│ Write subject in imperative. │
+│ Keep it under 72 chars.      │
+╰──────────────────────────────╯
+
+▌ Decide later (this file is not synced until then)    
+  Keep my edit, every agent gets it
+  Put the library version back
+
+↑↓ move  enter choose  esc cancel
