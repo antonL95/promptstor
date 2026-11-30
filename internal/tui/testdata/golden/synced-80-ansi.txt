@@ -1,4 +1,3 @@
 
 [38;2;2;191;135m✓[m [1mSynced 3 files.[m [38;5;243mEvery agent matches the library again.[m
   [48;5;243m  [m[1;38;2;255;253;245;48;5;243mUNDO[m[48;5;243m   [m [38;5;243mpromptstor restore 20261130T154200Z-1a2b[m
-  [38;5;243mNote: Codex skips changed hooks until you trust them again in /hooks.[m

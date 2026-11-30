@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	resultUndo         = "Undo everything: promptstor restore %s\n"
+	resultUndo         = "Undo everything: " + RestoreCommand + "%s\n"
 	resultDetails      = "Details: promptstor status\n"
 	resultNeeds        = "Needs you, run promptstor doctor:\n"
 	resultNothing      = "%s gets nothing shared"

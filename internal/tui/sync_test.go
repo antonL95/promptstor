@@ -22,16 +22,23 @@ func readyToSync() doctor.SyncView {
 	return doctor.SyncView{Files: []doctor.SyncFile{
 		{Agent: "Claude Code", Dir: "~/.claude/", Name: "CLAUDE.md", Change: "1 rule updated"},
 		{Agent: "Codex", Dir: "~/.codex/", Name: "AGENTS.md", Change: "1 rule updated"},
-		{Agent: "Gemini CLI", Dir: "~/.gemini/", Name: "settings.json", Change: "+1 deny"},
+		{Agent: "Codex", Dir: "~/.codex/", Name: "config.toml", Change: "1 MCP server added"},
 	}}
 }
 
 func syncedAll() doctor.SyncedView {
-	return doctor.SyncedView{
-		Count:     3,
-		AllInSync: true,
-		Snapshot:  "20261130T154200Z-1a2b",
-		Notes:     []string{"Note: " + doctor.NoteCodexHooks + "."},
+	return doctor.SyncedView{Count: 3, AllInSync: true, Snapshot: "20261130T154200Z-1a2b"}
+}
+
+func TestSyncedShowsItsNotes(t *testing.T) {
+	p, out := sized(t, 80, 40, map[string]string{"NO_COLOR": "1"})
+	v := syncedAll()
+	v.Notes = []string{"Note: " + doctor.NoteCodexHooks + "."}
+
+	p.Synced(v)
+
+	if !strings.Contains(ansi.Strip(out.String()), "\n  Note: "+doctor.NoteCodexHooks+".\n") {
+		t.Errorf("no note:\n%s", out.String())
 	}
 }
 
@@ -87,7 +94,7 @@ func TestSyncColoursWhatMatters(t *testing.T) {
 	for what, want := range map[string]string{
 		"the title":      plain.Bold(true).Render("Ready to sync 3 files"),
 		"the dim folder": st.gray.Render("~/.claude/"),
-		"the change":     plain.Foreground(st.green).Render("+1 deny"),
+		"the change":     plain.Foreground(st.green).Render("1 MCP server added"),
 	} {
 		if !strings.Contains(view, want) {
 			t.Errorf("view lacks %s:\n%s", what, view)

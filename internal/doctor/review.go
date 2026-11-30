@@ -71,7 +71,8 @@ func (d *doctor) reviewInOrder(r drift.Report, kept policy.KeptCopies) (int, err
 		}
 	}
 	s := newStaged(d.e.Acks.List, kept)
-	if err := d.resolveAll(r, &s); err != nil {
+	choices := map[drift.Finding]string{}
+	if err := d.resolveAll(r, &s, choices); err != nil {
 		return 0, err
 	}
 	if err := d.saveKept(s); err != nil {
@@ -90,10 +91,7 @@ func (d *doctor) reviewInOrder(r drift.Report, kept policy.KeptCopies) (int, err
 		return 0, nil
 	}
 	if d.opt.Yes && !d.opt.JSON {
-		if err := d.showReady(s); err != nil {
-			return 0, err
-		}
-		return 0, d.applyStaged(s)
+		return 0, d.syncUnattended(r, s, choices)
 	}
 	ok, err := d.p.Confirm(questionSync, d.opt.Yes)
 	if err != nil || !ok {
@@ -158,7 +156,7 @@ func (d *doctor) reportNotes(r drift.Report) {
 	}
 }
 
-func (d *doctor) resolveAll(r drift.Report, s *staged) error {
+func (d *doctor) resolveAll(r drift.Report, s *staged, choices map[drift.Finding]string) error {
 	source := driftSource{home: d.e.Env.Home}
 	if !d.opt.JSON {
 		built, err := d.driftSource(s.kept)
@@ -169,11 +167,19 @@ func (d *doctor) resolveAll(r drift.Report, s *staged) error {
 	}
 	asked := 0
 	for at, f := range r.Findings {
-		if asksDecision(f, s.kept) {
+		if _, answered := choices[f]; answered {
+			continue
+		}
+		asks := asksDecision(f, s.kept)
+		if asks {
 			asked++
 		}
 		a := asking{source: source, position: positionAt(asked, f, r.Findings[at+1:], s.kept)}
-		if err := d.resolve(f, s, a); err != nil {
+		resolve := func() error { return d.resolve(f, s, a) }
+		if asks {
+			resolve = func() error { return d.answer(f, r.Findings, s, a, choices) }
+		}
+		if err := resolve(); err != nil {
 			return err
 		}
 	}
@@ -185,22 +191,11 @@ func remembered(f drift.Finding) bool {
 }
 
 func positionAt(asked int, current drift.Finding, rest []drift.Finding, kept policy.KeptCopies) string {
-	counted := map[policy.KeptCopy]bool{}
-	if remembered(current) {
-		counted[copyDecision(current)] = true
-	}
 	total := asked
-	for _, next := range rest {
-		if !asksDecision(next, kept) {
-			continue
+	for _, next := range distinctDecisions(rest, kept) {
+		if !sameDecision(current, next) {
+			total++
 		}
-		if remembered(next) {
-			if counted[copyDecision(next)] {
-				continue
-			}
-			counted[copyDecision(next)] = true
-		}
-		total++
 	}
 	return positionOf(asked, total)
 }

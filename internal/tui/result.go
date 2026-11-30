@@ -13,7 +13,6 @@ import (
 const (
 	sharedHeadline = "Your agents now share one setup"
 	needsYou       = "Needs you, run promptstor doctor"
-	restoreCommand = "promptstor restore "
 	statusCommand  = "promptstor status"
 )
 
@@ -107,7 +106,7 @@ func nextSteps(st styles, v doctor.ResultView, width int) string {
 		step("TRY IT", st.green, v.TryIt)
 	}
 	if v.Snapshot != "" {
-		step("UNDO", st.gray.GetForeground(), restoreCommand+v.Snapshot)
+		step("UNDO", st.gray.GetForeground(), doctor.RestoreCommand+v.Snapshot)
 	}
 	step("DETAILS", st.gray.GetForeground(), statusCommand)
 	return strings.Join(lines, "\n")
@@ -123,14 +122,23 @@ func problemBlock(st styles, problems []string, width int) string {
 }
 
 func hung(first, text string, width int) []string {
+	return hungWith(first, text, width, unstyled)
+}
+
+func hungStyled(first, text string, width int, style lipgloss.Style) string {
+	styled := func(line string) string { return style.Render(line) }
+	return strings.Join(hungWith(first, text, width, styled), "\n")
+}
+
+func hungWith(first, text string, width int, style func(string) string) []string {
 	margin := lipgloss.Width(first)
 	lines := wrappedTo(text, max(width-margin, minAnswer))
-	for at := range lines {
+	for at, line := range lines {
+		lead := strings.Repeat(" ", margin)
 		if at == 0 {
-			lines[at] = first + lines[at]
-			continue
+			lead = first
 		}
-		lines[at] = strings.Repeat(" ", margin) + lines[at]
+		lines[at] = lead + style(line)
 	}
 	return lines
 }

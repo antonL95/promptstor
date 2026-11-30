@@ -92,6 +92,50 @@ func TestSyncViewCountsRulesThatLeaveASection(t *testing.T) {
 	}
 }
 
+func TestSyncViewDoesNotHideAnUpdateItCannotAttribute(t *testing.T) {
+	const path = "/home/u/AGENTS.md"
+	source := driftSource{home: "/home/u", items: map[library.ID]library.Item{
+		"one": ruleItem("one", "## One\n\nNew words.\n"),
+		"new": ruleItem("new", "## New\n\nAdded.\n"),
+	}}
+	changes := []plan.FileChange{{Path: path, Op: plan.OpUpdate, Exists: true, Before: sectionDoc(t, "## One\n\n(manual)\n\nOld words.\n"),
+		Units: []plan.Unit{{Tool: "agents.md", Path: path, Kind: manifest.UnitSection, Content: []byte("## One\n\n(manual)\n\nNew words.\n\n## New\n\nAdded.\n"), Items: []library.ID{"one", "new"}}}}}
+	var recorded manifest.Manifest
+	recorded.Put(manifest.Entry{Tool: "agents.md", Path: path, Unit: manifest.UnitSection, Items: []library.ID{"one"}})
+
+	got := syncView(source, changes, recorded)
+
+	if len(got.Files) != 1 || got.Files[0].Change != "1 rule added, updated" {
+		t.Errorf("files %q", got.Files)
+	}
+}
+
+func TestSyncViewCountsOneRemovedItemOnce(t *testing.T) {
+	const path = "/home/u/.claude/settings.json"
+	element := func(value string) manifest.Entry {
+		return manifest.Entry{Tool: "claude-code", Path: path, Unit: manifest.UnitJSONElement, Key: "/permissions/deny@=" + value, Items: []library.ID{"deleted"}}
+	}
+	changes := []plan.FileChange{{Path: path, Op: plan.OpUpdate, Exists: true, Removed: []manifest.Entry{element("Read(x)"), element("Edit(x)")}}}
+
+	got := syncView(driftSource{home: "/home/u"}, changes, manifest.Manifest{})
+
+	if len(got.Files) != 1 || got.Files[0].Change != "1 item removed" {
+		t.Errorf("files %q", got.Files)
+	}
+}
+
+func TestClosingKeepsTheFixByHandLineBesideWhatWasDeclined(t *testing.T) {
+	ack := drift.Finding{Kind: drift.KindAckRequired, Tool: "codex", Item: "a"}
+	st := &reviewState{report: drift.Report{Findings: []drift.Finding{ack}}, choices: map[drift.Finding]string{ack: choiceNo}}
+
+	got := st.closing([]DriftRow{{Group: DriftDecide}, {Group: DriftFixByHand}})
+
+	want := "\nNothing synced. 1 item still needs your OK.\n\nNothing PromptStor can do here; fix these by hand.\n"
+	if got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
 func TestClosingLineForWhatWasDeclined(t *testing.T) {
 	ack := func(tool string, id library.ID) drift.Finding {
 		return drift.Finding{Kind: drift.KindAckRequired, Tool: tool, Item: id}
@@ -109,7 +153,7 @@ func TestClosingLineForWhatWasDeclined(t *testing.T) {
 		"one deny for two agents": {[]drift.Finding{ack("codex", "a"), ack("gemini-cli", "a")}, choiceNo, "\nNothing synced. 1 deny still needs your OK.\n"},
 		"two denies":              {[]drift.Finding{ack("codex", "a"), ack("codex", "b")}, choiceNo, "\nNothing synced. 2 denies still need your OK.\n"},
 		"a copy left alone":       {[]drift.Finding{conflict}, choiceNo, "\nNothing synced. What you answered No to stays as it is.\n"},
-		"nothing declined":        {[]drift.Finding{ack("codex", "a")}, choiceYes, ""},
+		"nothing declined":        {[]drift.Finding{ack("codex", "a")}, choiceAckGiven, ""},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {

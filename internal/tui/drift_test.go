@@ -17,7 +17,7 @@ import (
 	"github.com/antonL95/promptstor/internal/testenv"
 )
 
-var driftActions = []string{"Decide the 2 things", "Sync the 3 files now, decide later", "Show what would change", "Cancel"}
+var driftActions = []string{"Decide the 2 things", "Sync the 2 files now, decide later", "Show what would change", "Cancel"}
 
 func knownLimits() []doctor.KnownLine {
 	return []doctor.KnownLine{
@@ -44,7 +44,7 @@ func driftedView() doctor.DriftView {
 		Rows: []doctor.DriftRow{
 			{Group: doctor.DriftDecide, Text: "commit-style edited by hand in Claude Code"},
 			{Group: doctor.DriftDecide, Text: "no-curl-pipe: new deny, Codex needs your OK"},
-			{Group: doctor.DriftSync, Text: "3 files out of date · Claude Code, Codex, Gemini CLI"},
+			{Group: doctor.DriftSync, Text: "2 files out of date · Codex · 1 file blocked by an open decision"},
 			{Group: doctor.DriftKnown, Text: "4 limits"},
 		},
 		Known: knownLimits(),
@@ -107,7 +107,7 @@ func TestDriftColoursWhatMatters(t *testing.T) {
 	p.profile = colorprofile.TrueColor
 	v := driftedView()
 	v.Rows = append(v.Rows, doctor.DriftRow{Group: doctor.DriftFixByHand, Text: "remove it there by hand"})
-	v.Rows[0].Choice = "yes"
+	v.Rows[0].Choice = "OK given"
 
 	view := driftFrame(t, p, v, driftActions)
 
@@ -119,7 +119,7 @@ func TestDriftColoursWhatMatters(t *testing.T) {
 		"the SYNC pill":     pillOf("SYNC", st.green, 13),
 		"the FIX pill":      pillOf("FIX BY HAND", st.red, 13),
 		"the KNOWN pill":    pillOf("KNOWN", st.gray.GetForeground(), 13),
-		"the choice":        st.gray.Render("yes"),
+		"the choice":        st.gray.Render("OK given"),
 		"the cannot mark":   plain.Foreground(st.yellow).Render("!"),
 		"the elsewhere dot": st.gray.Render("·"),
 		"the count":         plain.Bold(true).Render("19 rules"),

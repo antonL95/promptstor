@@ -452,6 +452,29 @@ func TestKnownLinesWithoutAnyCountLeaveNoGap(t *testing.T) {
 	}
 }
 
+func TestAnAnsweredDecisionNeverClaimsEveryAgentMatches(t *testing.T) {
+	grant := drift.Finding{Kind: drift.KindRuntimeGrant, Tool: adapter.ClaudeCode, Name: "Bash(git status)"}
+	cases := map[string]struct{ choice, lead string }{
+		"left":     {"left as it is", "In sync, apart from what you chose to leave."},
+		"answered": {"added to the library", "In sync. Your answers apply from the next sync."},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			source := driftFixture()
+			source.choices = map[drift.Finding]string{grant: c.choice}
+
+			v := viewOf(source, grant)
+
+			if !v.InSync || v.Lead != c.lead {
+				t.Errorf("in sync %v, lead %q, want %q", v.InSync, v.Lead, c.lead)
+			}
+			if out := renderDrift(v); !strings.HasPrefix(out, c.lead+"\n") || strings.Contains(out, "Every agent matches") {
+				t.Errorf("plain report:\n%s", out)
+			}
+		})
+	}
+}
+
 func TestDriftRowShowsItsChoice(t *testing.T) {
 	v := DriftView{Lead: leadDrift, Rows: []DriftRow{{Group: DriftDecide, Text: "x", Choice: handPull}}}
 	if out := renderDrift(v); !strings.Contains(out, "\n  Decide   x  chosen: Keep my edit, every agent gets it\n") {

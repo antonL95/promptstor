@@ -1,12 +1,12 @@
  PromptStor  5 agents · library 0de2a87 · checked just now
 
   DRIFT    Since the last check
-╭─────────────────────────────────────────────────────────────────╮
-│  DECIDE    commit-style edited by hand in Claude Code           │
-│  DECIDE    no-curl-pipe: new deny, Codex needs your OK          │
-│   SYNC     3 files out of date · Claude Code, Codex, Gemini CLI │
-│   KNOWN    4 limits                                             │
-╰─────────────────────────────────────────────────────────────────╯
+╭─────────────────────────────────────────────────────────────────────────────╮
+│  DECIDE    commit-style edited by hand in Claude Code                       │
+│  DECIDE    no-curl-pipe: new deny, Codex needs your OK                      │
+│   SYNC     2 files out of date · Codex · 1 file blocked by an open decision │
+│   KNOWN    4 limits                                                         │
+╰─────────────────────────────────────────────────────────────────────────────╯
 
 Known limits (these stay until your setup changes)
   ! Antigravity  can't use 19 rules      Gemini CLI's memory file is a symlink
@@ -17,7 +17,7 @@ Known limits (these stay until your setup changes)
                                          ~/.config/opencode/opencode.json
 
 ▌ Decide the 2 things                   
-  Sync the 3 files now, decide later
+  Sync the 2 files now, decide later
   Show what would change
   Cancel
 

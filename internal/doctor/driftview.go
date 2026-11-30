@@ -15,6 +15,8 @@ const (
 	leadInSync      = "Every agent matches the library."
 	leadDrift       = "Since the last check"
 	leadToDecide    = "In sync, with %s to decide."
+	leadLeft        = "In sync, apart from what you chose to leave."
+	leadAnswered    = "In sync. Your answers apply from the next sync."
 	headerFormat    = "%s · library %s · checked just now"
 	shortHashLength = 7
 )
@@ -119,8 +121,8 @@ func driftView(r drift.Report, s driftSource) DriftView {
 			known = append(known, f)
 		}
 	}
-	if undecided := len(decide) - len(s.choices); v.InSync && undecided > 0 {
-		v.Lead = fmt.Sprintf(leadToDecide, counted(undecided, "thing"))
+	if v.InSync && len(decide) > 0 {
+		v.Lead = s.openLead(decide)
 	}
 	for _, f := range decide {
 		v.Rows = append(v.Rows, DriftRow{Group: DriftDecide, Text: s.shown(s.decisionText(f)), Choice: s.choices[f]})
@@ -136,6 +138,17 @@ func driftView(r drift.Report, s driftSource) DriftView {
 		v.Rows = append(v.Rows, DriftRow{Group: DriftKnown, Text: counted(len(v.Known), "limit")})
 	}
 	return v
+}
+
+func (s driftSource) openLead(decide []drift.Finding) string {
+	if open := len(distinctDecisions(unanswered(decide, s.choices), s.kept)); open > 0 {
+		return fmt.Sprintf(leadToDecide, counted(open, "thing"))
+	}
+	acted := func(f drift.Finding) bool { return s.choices[f] != choiceNo && s.choices[f] != handLeave }
+	if slices.ContainsFunc(decide, acted) {
+		return leadAnswered
+	}
+	return leadLeft
 }
 
 func (s driftSource) shown(text string) string {

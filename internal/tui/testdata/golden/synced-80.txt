@@ -1,4 +1,3 @@
 
 ✓ Synced 3 files. Every agent matches the library again.
     UNDO    promptstor restore 20261130T154200Z-1a2b
-  Note: Codex skips changed hooks until you trust them again in /hooks.

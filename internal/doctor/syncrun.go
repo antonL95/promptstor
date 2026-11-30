@@ -20,6 +20,7 @@ const (
 	closingNeedsOK        = "\nNothing synced. %s still need your OK.\n"
 	closingDeclinedStands = "\nNothing synced. What you answered No to stays as it is.\n"
 	noteCodexHooksLine    = "Note: " + NoteCodexHooks + "."
+	noteNotChecked        = "could not check the result: %v"
 )
 
 var readyOptions = []string{optionReadySync, optionReadyDiffs, optionCancel}
@@ -79,7 +80,7 @@ func (d *doctor) askReady(view SyncView) (int, error) {
 	return d.p.Select(questionReady, readyOptions, 0)
 }
 
-func (d *doctor) showReady(s staged) error {
+func (d *doctor) syncUnattended(r drift.Report, s staged, choices map[drift.Finding]string) error {
 	source, err := d.driftSource(s.kept)
 	if err != nil {
 		return err
@@ -88,13 +89,20 @@ func (d *doctor) showReady(s staged) error {
 	if err != nil {
 		return err
 	}
+	if s.empty() && filesToWrite(planned.Changes) == 0 && !slices.ContainsFunc(planned.Changes, onlyRecords) {
+		st := &reviewState{report: r, source: source, staged: s, choices: choices}
+		d.w.printf("%s", st.closing(driftView(r, source).Rows))
+		return nil
+	}
 	source.changes, source.hidden = planned.Changes, planned.Hidden
 	view, err := d.readyView(source, s, planned)
-	if err != nil || len(view.Files) == 0 {
+	if err != nil {
 		return err
 	}
-	d.w.printf("\n%s", renderSync(view))
-	return nil
+	if len(view.Files) > 0 {
+		d.w.printf("\n%s", renderSync(view))
+	}
+	return d.applyStaged(s)
 }
 
 func (d *doctor) applyStaged(s staged) error {
@@ -118,8 +126,11 @@ func (d *doctor) applyStaged(s staged) error {
 		notes = append(notes, noteCodexHooksLine)
 	}
 	clean, checkErr := d.matchesLibrary(s)
+	if checkErr != nil {
+		notes = append(notes, fmt.Sprintf(noteNotChecked, checkErr))
+	}
 	d.showSynced(SyncedView{Count: len(result.Written), AllInSync: clean, Snapshot: result.SnapshotID, Notes: notes})
-	return undoable(result.SnapshotID, checkErr)
+	return nil
 }
 
 func (d *doctor) applyPrinted(e engine.Engine, p engine.Plan) error {
@@ -145,7 +156,7 @@ func (d *doctor) matchesLibrary(s staged) (bool, error) {
 	e.Acks = s.acks
 	r, err := drift.Check(e, d.opt.Project)
 	if err != nil {
-		return false, fmt.Errorf("check after syncing: %w", err)
+		return false, err
 	}
 	return r.Clean(), nil
 }
@@ -162,7 +173,7 @@ func undoable(snapshot string, err error) error {
 	if err == nil || snapshot == "" {
 		return err
 	}
-	return fmt.Errorf("%w; undo what was written with: promptstor restore %s", err, snapshot)
+	return fmt.Errorf("%w; undo what was written with: %s%s", err, RestoreCommand, snapshot)
 }
 
 func (st *reviewState) declinedClosing() string {

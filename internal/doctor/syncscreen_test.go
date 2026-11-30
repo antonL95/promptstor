@@ -3,7 +3,6 @@ package doctor_test
 import (
 	"bytes"
 	"io"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -143,6 +142,80 @@ func TestSyncedSaysInSyncOnlyWhenClean(t *testing.T) {
 	}
 }
 
+func TestTheUndoLineNamesTheSnapshotThatWasTaken(t *testing.T) {
+	env := pendingHome(t)
+
+	out, _ := run(t, env, picking(nil, "Sync "), doctor.Options{})
+
+	found := regexp.MustCompile(`\n  UNDO  promptstor restore (\S+)\n`).FindStringSubmatch(out)
+	if found == nil {
+		t.Fatalf("no undo line:\n%s", out)
+	}
+	snapshots, err := backup.Store{Env: env}.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(snapshots, func(s backup.Snapshot) bool { return s.ID == found[1] }) {
+		t.Errorf("no snapshot %s in %+v", found[1], snapshots)
+	}
+}
+
+func TestAFailedCheckAfterSyncingIsNotAFailedRun(t *testing.T) {
+	env := pendingHome(t)
+	e := newEngine(t, env)
+	e.Now = onceSnapshotted(t, env, e.Now, func() {
+		write(t, filepath.Join(env.LibraryDir(), "rules", "broken.md"), "---\npromptstor: [\n---\n")
+	})
+	var out bytes.Buffer
+
+	code, err := doctor.Run(e, picking(nil, "Sync "), &out, doctor.Options{})
+
+	if err != nil || code != 0 {
+		t.Fatalf("exit %d, err %v:\n%s", code, err, out.String())
+	}
+	printed := out.String()
+	if !strings.Contains(printed, "✓ Synced 3 files.\n") || !strings.Contains(printed, "\n  could not check the result: ") || strings.Contains(printed, inSyncAgain) {
+		t.Errorf("output:\n%s", printed)
+	}
+}
+
+func TestYesWithNothingToWriteClosesLikeTheMenuDoes(t *testing.T) {
+	env := fixtureHome(t)
+	firstRun(t, env)
+	write(t, filepath.Join(env.LibraryDir(), "permissions", "secrets.yaml"), "promptstor:\n  id: ps_0000000000000000000000DR01\ndeny_paths:\n  - ~/.ssh/**\n")
+	run(t, env, yesPrompter(), doctor.Options{Yes: true})
+	before := testenv.TreeHash(t, env.Home)
+
+	out, code := run(t, env, yesPrompter(), doctor.Options{Yes: true})
+
+	if code != 0 || !strings.HasSuffix(out, "\nNothing synced. 1 deny still needs your OK.\n") || strings.Contains(out, "✓") {
+		t.Errorf("exit %d:\n%s", code, out)
+	}
+	if testenv.TreeHash(t, env.Home) != before {
+		t.Error("the home changed")
+	}
+}
+
+func onceSnapshotted(t *testing.T, env paths.Env, clock func() time.Time, act func()) func() time.Time {
+	t.Helper()
+	store := backup.Store{Env: env}
+	taken := func() int {
+		snapshots, err := store.List()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(snapshots)
+	}
+	earlier, acted := taken(), false
+	return func() time.Time {
+		if !acted && taken() > earlier {
+			acted = true
+			act()
+		}
+		return clock()
+	}
+}
+
 func TestSyncLines(t *testing.T) {
 	env := driftedHome(t)
 	m := picking([]answer{{handEdited, putBack}, {acknowledge, "yes"}}, "Decide ", "Sync ")
@@ -178,25 +251,7 @@ func TestDeclinedAckWithNothingElseSaysWhatStillNeedsYou(t *testing.T) {
 func TestFailedSyncStillNamesTheSnapshot(t *testing.T) {
 	env := pendingHome(t)
 	e := newEngine(t, env)
-	store := backup.Store{Env: env}
-	taken := func() int {
-		snapshots, err := store.List()
-		if err != nil {
-			t.Fatal(err)
-		}
-		return len(snapshots)
-	}
-	earlier, clock := taken(), e.Now
-	changed := false
-	e.Now = func() time.Time {
-		if !changed && taken() > earlier {
-			changed = true
-			if err := os.WriteFile(codexMD(env), []byte("changed meanwhile\n"), 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}
-		return clock()
-	}
+	e.Now = onceSnapshotted(t, env, e.Now, func() { write(t, codexMD(env), "changed meanwhile\n") })
 	var out bytes.Buffer
 
 	_, err := doctor.Run(e, picking(nil, "Sync "), &out, doctor.Options{})

@@ -196,6 +196,9 @@ func TestFixByHandNeverChangesTheExitCode(t *testing.T) {
 			if !strings.Contains(out, "Fix by hand") {
 				t.Errorf("setup: nothing to fix by hand:\n%s", out)
 			}
+			if name == "only fix by hand yes" && (!strings.HasSuffix(out, "\nNothing PromptStor can do here; fix these by hand.\n") || strings.Contains(out, "✓")) {
+				t.Errorf("closing:\n%s", out)
+			}
 			if got := strings.Contains(read(t, codexMD(env)), "Write in plain language."); got != c.synced {
 				t.Errorf("synced %v, want %v:\n%s", got, c.synced, out)
 			}
@@ -376,7 +379,7 @@ func TestDecideSkipsAnsweredDecisions(t *testing.T) {
 	if optionStarting(m.shown[0], "Decide the 3 things") != 0 || optionStarting(m.shown[1], "Decide ") >= 0 {
 		t.Errorf("menus %q", m.shown)
 	}
-	for _, row := range []string{"CLAUDE.md edited by hand in Claude Code  chosen: Decide later (this file is not synced until then)\n", "secrets: new deny, Codex needs your OK  chosen: yes\n"} {
+	for _, row := range []string{"CLAUDE.md edited by hand in Claude Code  chosen: Decide later (this file is not synced until then)\n", "secrets: new deny, Codex needs your OK  chosen: OK given\n"} {
 		if !strings.Contains(out, row) {
 			t.Errorf("no row %q:\n%s", row, out)
 		}
@@ -417,6 +420,9 @@ func TestDecisionsWithNoFileToWriteCanBeSaved(t *testing.T) {
 
 	if _, err := os.Stat(env.KeptCopiesPath()); code != 0 || err != nil {
 		t.Errorf("exit %d, kept answer: %v, menus %q:\n%s", code, err, m.shown, out)
+	}
+	if !strings.HasSuffix(out, "\nSaved your choices.\n") {
+		t.Errorf("no closing line after saving:\n%s", out)
 	}
 }
 

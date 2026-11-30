@@ -1,9 +1,9 @@
 Ready to sync 3 files · backed up first · undo with one command
-╭─────────────┬─────────────────────────┬────────────────╮
-│ Claude Code │ ~/.claude/CLAUDE.md     │ 1 rule updated │
-│ Codex       │ ~/.codex/AGENTS.md      │ 1 rule updated │
-│ Gemini CLI  │ ~/.gemini/settings.json │ +1 deny        │
-╰─────────────┴─────────────────────────┴────────────────╯
+╭─────────────┬──────────────────────┬────────────────────╮
+│ Claude Code │ ~/.claude/CLAUDE.md  │ 1 rule updated     │
+│ Codex       │ ~/.codex/AGENTS.md   │ 1 rule updated     │
+│ Codex       │ ~/.codex/config.toml │ 1 MCP server added │
+╰─────────────┴──────────────────────┴────────────────────╯
 
 ▌ Sync                        
   Show the diffs

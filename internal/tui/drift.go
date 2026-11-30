@@ -83,19 +83,6 @@ func (p *Prompter) renderDriftReport(v doctor.DriftView, layout summaryLayout) s
 	return strings.Join(blocks, "\n\n")
 }
 
-func hungStyled(first, text string, width int, style lipgloss.Style) string {
-	margin := lipgloss.Width(first)
-	lines := wrappedTo(text, max(width-margin, minAnswer))
-	for at, line := range lines {
-		lead := strings.Repeat(" ", margin)
-		if at == 0 {
-			lead = first
-		}
-		lines[at] = lead + style.Render(line)
-	}
-	return strings.Join(lines, "\n")
-}
-
 func collapses(known []doctor.KnownLine) bool { return len(known) > 1 }
 
 func driftTable(st styles, rows []doctor.DriftRow, width int, bordered bool) string {

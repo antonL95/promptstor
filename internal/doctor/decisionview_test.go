@@ -251,7 +251,7 @@ func TestDecisionsCountThemselvesAndUseOneShape(t *testing.T) {
 	if !slices.Equal(ack.options, []string{"Yes", "No"}) || ack.def != 1 {
 		t.Errorf("options %q default %d, want No", ack.options, ack.def)
 	}
-	for at, want := range []string{putBack, "yes", "no"} {
+	for at, want := range []string{putBack, "OK given", "left as it is"} {
 		if got := p.drifts[len(p.drifts)-1].Rows[at].Choice; got != want {
 			t.Errorf("row %d chose %q, want %q", at, got, want)
 		}

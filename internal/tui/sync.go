@@ -134,7 +134,7 @@ func (p *Prompter) renderSynced(v doctor.SyncedView) string {
 	mark := lipgloss.NewStyle().Foreground(st.green).Render("✓") + " "
 	lines := hung(mark, headline, width)
 	if v.Snapshot != "" {
-		undo := st.gray.Render(doctor.Printable(restoreCommand + v.Snapshot))
+		undo := st.gray.Render(doctor.Printable(doctor.RestoreCommand + v.Snapshot))
 		lines = append(lines, hung(syncedIndent+pill("UNDO", st.gray.GetForeground())+" ", undo, width)...)
 	}
 	for _, note := range v.Notes {

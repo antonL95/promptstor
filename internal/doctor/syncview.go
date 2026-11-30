@@ -23,6 +23,8 @@ const (
 	changeAdded     = "added"
 	changeRemoved   = "removed"
 	denyAddedFormat = "+%s"
+	unknownItem     = "item"
+	RestoreCommand  = "promptstor restore "
 )
 
 var changeOrder = []string{changeUnnamed, changeAdded, changeRemoved}
@@ -91,10 +93,11 @@ func syncView(s driftSource, changes []plan.FileChange, recorded manifest.Manife
 }
 
 type fileWords struct {
-	source driftSource
-	verbs  map[string]string
-	labels map[string]string
-	tools  []string
+	source       driftSource
+	verbs        map[string]string
+	labels       map[string]string
+	tools        []string
+	unattributed bool
 }
 
 func (w *fileWords) count(identity, label, verb string) {
@@ -119,6 +122,8 @@ func (w *fileWords) unit(c plan.FileChange, u plan.Unit, recorded manifest.Manif
 			w.count(string(id), w.source.kindLabel(id), changeAdded)
 		case alone || w.rewritten(id, current, u.Content):
 			w.count(string(id), w.source.kindLabel(id), changeUnnamed)
+		case !w.verbatim(id, current, u.Content):
+			w.unattributed = true
 		}
 	}
 	if !found || !owned {
@@ -145,6 +150,11 @@ func (w *fileWords) rewritten(id library.ID, current, desired []byte) bool {
 	return body != "" && strings.Contains(string(desired), body) && !strings.Contains(string(current), body)
 }
 
+func (w *fileWords) verbatim(id library.ID, current, desired []byte) bool {
+	body := strings.TrimSpace(w.source.items[id].Body)
+	return body == "" || strings.Contains(string(current), body) && strings.Contains(string(desired), body)
+}
+
 func (w *fileWords) leavingLabel(id library.ID, kind manifest.UnitKind) string {
 	if _, found := w.source.items[id]; !found && kind == manifest.UnitSection {
 		return "rule"
@@ -161,7 +171,13 @@ func (w *fileWords) removedEntry(e manifest.Entry) {
 			w.count(string(id), w.source.kindLabel(id), changeRemoved)
 		}
 	}
-	if !known {
+	switch {
+	case known:
+	case len(e.Items) > 0 && e.Unit != manifest.UnitSection && e.Unit != manifest.UnitFile:
+		for _, id := range e.Items {
+			w.count(string(id), unknownItem, changeRemoved)
+		}
+	default:
 		w.count(string(e.Unit)+" "+e.Key, unitNouns[e.Unit], changeRemoved)
 	}
 }
@@ -204,6 +220,9 @@ func (w *fileWords) String() string {
 			parts = append(parts, words+" "+verb)
 		}
 	}
+	if w.unattributed && byVerb[changeUnnamed] == nil && len(parts) > 0 {
+		parts = append(parts, changeUnnamed)
+	}
 	return cmp.Or(strings.Join(parts, ", "), changeUnnamed)
 }
 
@@ -225,7 +244,7 @@ func renderSynced(v SyncedView) string {
 	var out strings.Builder
 	fmt.Fprintf(&out, "✓ %s\n", strings.TrimSpace(v.Headline()+" "+v.Claim()))
 	if v.Snapshot != "" {
-		fmt.Fprintf(&out, "  UNDO  promptstor restore %s\n", v.Snapshot)
+		fmt.Fprintf(&out, "  UNDO  %s%s\n", RestoreCommand, v.Snapshot)
 	}
 	for _, note := range v.Notes {
 		fmt.Fprintf(&out, "  %s\n", printable(note))

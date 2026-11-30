@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/antonL95/promptstor/internal/adapter"
 	"github.com/antonL95/promptstor/internal/drift"
 	"github.com/antonL95/promptstor/internal/engine"
 	"github.com/antonL95/promptstor/internal/library"
@@ -26,8 +27,12 @@ const (
 	closingWait      = "\n%d hand edits still wait for you; their files were not synced.\n"
 	closingNothing   = "\nNothing to do.\n"
 	closingFixByHand = "\nNothing PromptStor can do here; fix these by hand.\n"
-	choiceYes        = "yes"
-	choiceNo         = "no"
+	closingSaved     = "\nSaved your choices.\n"
+	choiceNo         = "left as it is"
+	choiceGrantAdded = "added to the library"
+	choiceAckGiven   = "OK given"
+	choiceCopyGone   = "copy removed"
+	choiceCopyKept   = "kept as yours"
 )
 
 type reviewAction int
@@ -53,13 +58,32 @@ type reviewState struct {
 }
 
 func (st *reviewState) undecided() []drift.Finding {
+	return distinctDecisions(unanswered(st.report.Findings, st.choices), st.source.kept)
+}
+
+func unanswered(findings []drift.Finding, choices map[drift.Finding]string) []drift.Finding {
 	var open []drift.Finding
-	for _, f := range st.report.Findings {
-		if _, answered := st.choices[f]; !answered && asksDecision(f, st.source.kept) {
+	for _, f := range findings {
+		if _, answered := choices[f]; !answered {
 			open = append(open, f)
 		}
 	}
 	return open
+}
+
+func distinctDecisions(findings []drift.Finding, kept policy.KeptCopies) []drift.Finding {
+	var distinct []drift.Finding
+	for _, f := range findings {
+		repeats := slices.ContainsFunc(distinct, func(earlier drift.Finding) bool { return sameDecision(earlier, f) })
+		if asksDecision(f, kept) && !repeats {
+			distinct = append(distinct, f)
+		}
+	}
+	return distinct
+}
+
+func sameDecision(a, b drift.Finding) bool {
+	return remembered(a) && remembered(b) && copyDecision(a) == copyDecision(b)
 }
 
 func (st *reviewState) heldEdits() int {
@@ -199,19 +223,23 @@ func (d *doctor) closeReview(view DriftView, st *reviewState, actionable bool) (
 	} else {
 		d.w.printf("%s", renderDrift(view))
 	}
-	switch {
-	case actionable:
+	if actionable {
 		d.w.printf(noteDryRun)
-	case st.heldEdits() > 0:
-		d.printHeld(st.heldEdits(), closingHeldOne, closingHeld)
-	case st.declinedClosing() != "":
-		d.w.printf("%s", st.declinedClosing())
-	case slices.ContainsFunc(view.Rows, func(row DriftRow) bool { return row.Group == DriftFixByHand }):
-		d.w.printf(closingFixByHand)
-	default:
-		d.w.printf(closingNothing)
+	} else {
+		d.w.printf("%s", st.closing(view.Rows))
 	}
 	return st.exitCode(), nil
+}
+
+func (st *reviewState) closing(rows []DriftRow) string {
+	if held := st.heldEdits(); held > 0 {
+		return heldLine(held, closingHeldOne, closingHeld)
+	}
+	closing := st.declinedClosing()
+	if slices.ContainsFunc(rows, func(row DriftRow) bool { return row.Group == DriftFixByHand }) {
+		closing += closingFixByHand
+	}
+	return cmp.Or(closing, closingNothing)
 }
 
 func (d *doctor) finishReview(st *reviewState, err error) (int, error) {
@@ -225,27 +253,43 @@ func (d *doctor) finishReview(st *reviewState, err error) (int, error) {
 }
 
 func (d *doctor) printHeld(held int, one, many string) {
+	d.w.printf("%s", heldLine(held, one, many))
+}
+
+func heldLine(held int, one, many string) string {
 	if held == 1 {
-		d.w.printf("%s", one)
-		return
+		return one
 	}
-	d.w.printf(many, held)
+	return fmt.Sprintf(many, held)
 }
 
 func (d *doctor) decideOpen(st *reviewState) error {
 	open := st.undecided()
 	asked := 0
 	for at, f := range open {
-		before := st.staged
-		before.acks.List = slices.Clone(before.acks.List)
 		if asksDecision(f, st.staged.kept) {
 			asked++
 		}
 		a := asking{source: st.source, position: positionAt(asked, f, open[at+1:], st.staged.kept)}
-		if err := d.resolve(f, &st.staged, a); err != nil {
+		if err := d.answer(f, st.report.Findings, &st.staged, a, st.choices); err != nil {
 			return err
 		}
-		st.choices[f] = choiceMade(f, before, st.staged)
+	}
+	return nil
+}
+
+func (d *doctor) answer(f drift.Finding, all []drift.Finding, s *staged, a asking, choices map[drift.Finding]string) error {
+	before := *s
+	before.acks.List = slices.Clone(before.acks.List)
+	if err := d.resolve(f, s, a); err != nil {
+		return err
+	}
+	made := choiceMade(f, before, *s)
+	choices[f] = made
+	for _, other := range all {
+		if sameDecision(f, other) {
+			choices[other] = made
+		}
 	}
 	return nil
 }
@@ -254,10 +298,17 @@ func choiceMade(f drift.Finding, before, after staged) string {
 	if f.Kind == drift.KindHandEdit {
 		return handEditChoice(f, before, after)
 	}
-	if len(after.grants) > len(before.grants) || len(after.release) > len(before.release) || !slices.Equal(after.acks.List, before.acks.List) {
-		return choiceYes
+	switch {
+	case len(after.grants) > len(before.grants):
+		return choiceGrantAdded
+	case !slices.Equal(after.acks.List, before.acks.List):
+		return choiceAckGiven
+	case len(after.release) == len(before.release):
+		return choiceNo
+	case adapter.AdoptedCopy(f.Detail):
+		return choiceCopyKept
 	}
-	return choiceNo
+	return choiceCopyGone
 }
 
 func handEditChoice(f drift.Finding, before, after staged) string {
@@ -282,8 +333,12 @@ func (d *doctor) syncStaged(s staged) error {
 }
 
 func (d *doctor) saveChoices(s staged, unrecorded bool) error {
-	if s.empty() && !unrecorded {
-		return d.saveKept(s)
+	if !s.empty() || unrecorded {
+		return d.syncStaged(s)
 	}
-	return d.syncStaged(s)
+	if err := d.saveKept(s); err != nil {
+		return err
+	}
+	d.w.printf(closingSaved)
+	return nil
 }
