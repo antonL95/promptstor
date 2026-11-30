@@ -82,10 +82,10 @@ func (d *doctor) firstRunJSON() (int, error) {
 	}
 	data, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
-		return 2, s.undoable(fmt.Errorf("encode doctor report: %w", err))
+		return 2, undoable(s.snapshot, fmt.Errorf("encode doctor report: %w", err))
 	}
 	if _, err := out.Write(append(data, '\n')); err != nil {
-		return 2, s.undoable(fmt.Errorf("write doctor report: %w", err))
+		return 2, undoable(s.snapshot, fmt.Errorf("write doctor report: %w", err))
 	}
 	return code, nil
 }

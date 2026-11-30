@@ -36,6 +36,10 @@ func (p *resultCapture) Drift(DriftView, []string, int) (int, error) { return 0,
 
 func (p *resultCapture) Decide(DecisionView, []string, int) (int, error) { return 0, errAsked }
 
+func (p *resultCapture) Ready(SyncView, []string, int) (int, error) { return 0, errAsked }
+
+func (p *resultCapture) Synced(SyncedView) {}
+
 func maintainerHome(t *testing.T) paths.Env {
 	t.Helper()
 	env := fiveAgentHome(t)

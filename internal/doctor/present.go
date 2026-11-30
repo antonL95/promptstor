@@ -19,6 +19,8 @@ type Presenter interface {
 	Result(v ResultView)
 	Drift(v DriftView, actions []string, def int) (int, error)
 	Decide(v DecisionView, options []string, def int) (int, error)
+	Ready(v SyncView, actions []string, def int) (int, error)
+	Synced(v SyncedView)
 }
 
 func (d *doctor) presenter() (Presenter, bool) {

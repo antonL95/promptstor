@@ -89,6 +89,12 @@ func (d *doctor) reviewInOrder(r drift.Report, kept policy.KeptCopies) (int, err
 		d.w.printf(noteDryRun)
 		return 0, nil
 	}
+	if d.opt.Yes && !d.opt.JSON {
+		if err := d.showReady(s); err != nil {
+			return 0, err
+		}
+		return 0, d.applyStaged(s)
+	}
 	ok, err := d.p.Confirm(questionSync, d.opt.Yes)
 	if err != nil || !ok {
 		return 0, err
@@ -110,32 +116,6 @@ func (d *doctor) engineWith(s staged) engine.Engine {
 	e.Overwrite = s.overwrite
 	e.ReleaseUnits = s.releaseUnits
 	return e
-}
-
-func (d *doctor) applyStaged(s staged) error {
-	if err := d.commit(s); err != nil {
-		return err
-	}
-	e := d.engineWith(s)
-	p, err := e.Plan(d.opt.Project, plan.Options{})
-	if err != nil {
-		return err
-	}
-	if err := d.showPreview(p); err != nil {
-		return err
-	}
-	for _, note := range ReplacedOriginals(e, p) {
-		d.w.printf("%s\n", note)
-	}
-	synced, err := d.sync(e)
-	if err != nil {
-		return err
-	}
-	d.printNotes(synced)
-	if changedCodexHooks(synced) {
-		d.w.printf("Note: %s.\n", NoteCodexHooks)
-	}
-	return nil
 }
 
 func (d *doctor) showPreview(p engine.Plan) error {

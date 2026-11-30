@@ -138,7 +138,10 @@ func (d *doctor) reviewLoop(r drift.Report, kept policy.KeptCopies) (int, error)
 		case reviewShow:
 			err = d.showPreview(planned)
 		case reviewSync:
-			return d.finishReview(st, d.syncStaged(st.staged))
+			var confirmed bool
+			if confirmed, err = d.confirmSync(st, planned); confirmed {
+				return d.finishReview(st, d.syncStaged(st.staged))
+			}
 		case reviewSave:
 			return d.finishReview(st, d.saveChoices(st.staged, st.unrecorded(planned.Changes)))
 		case reviewCancel:
@@ -201,6 +204,8 @@ func (d *doctor) closeReview(view DriftView, st *reviewState, actionable bool) (
 		d.w.printf(noteDryRun)
 	case st.heldEdits() > 0:
 		d.printHeld(st.heldEdits(), closingHeldOne, closingHeld)
+	case st.declinedClosing() != "":
+		d.w.printf("%s", st.declinedClosing())
 	case slices.ContainsFunc(view.Rows, func(row DriftRow) bool { return row.Group == DriftFixByHand }):
 		d.w.printf(closingFixByHand)
 	default:

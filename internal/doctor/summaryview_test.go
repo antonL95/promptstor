@@ -112,6 +112,10 @@ func (p *viewing) Drift(DriftView, []string, int) (int, error) { return 0, errAs
 
 func (p *viewing) Decide(DecisionView, []string, int) (int, error) { return 0, errAsked }
 
+func (p *viewing) Ready(SyncView, []string, int) (int, error) { return 0, errAsked }
+
+func (p *viewing) Synced(SyncedView) {}
+
 func (p *viewing) Summary(v SummaryView, actions []string, def int) (int, error) {
 	p.views = append(p.views, v)
 	p.actions = append(p.actions, actions)

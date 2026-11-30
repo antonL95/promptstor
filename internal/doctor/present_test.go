@@ -81,6 +81,13 @@ func (p *presenting) Decide(_ doctor.DecisionView, _ []string, def int) (int, er
 	return def, nil
 }
 
+func (p *presenting) Ready(doctor.SyncView, []string, int) (int, error) {
+	p.t.Error("Ready was called")
+	return 0, doctor.ErrCancelled
+}
+
+func (p *presenting) Synced(doctor.SyncedView) { p.calls = append(p.calls, "synced") }
+
 func TestFirstRunUsesPresenterSpinners(t *testing.T) {
 	env := fixtureHome(t)
 	p := present(t)

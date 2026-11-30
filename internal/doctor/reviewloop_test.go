@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -21,8 +22,10 @@ import (
 
 type menus struct {
 	*script
-	picks []string
-	shown [][]string
+	picks      []string
+	shown      [][]string
+	ready      []string
+	readyShown [][]string
 }
 
 func picking(answers []answer, picks ...string) *menus {
@@ -30,6 +33,18 @@ func picking(answers []answer, picks ...string) *menus {
 }
 
 func (m *menus) Select(q string, opts []string, def int) (int, error) {
+	if q == readyQuestion {
+		m.readyShown = append(m.readyShown, slices.Clone(opts))
+		if len(m.ready) == 0 {
+			return def, nil
+		}
+		pick := m.ready[0]
+		m.ready = m.ready[1:]
+		if at := slices.Index(opts, pick); at >= 0 {
+			return at, nil
+		}
+		return 0, fmt.Errorf("ready menu %q has no option %q", opts, pick)
+	}
 	if q != whatNow {
 		return m.script.Select(q, opts, def)
 	}
@@ -53,6 +68,15 @@ func (m *menus) asksOf(fragment string) int {
 		}
 	}
 	return n
+}
+
+func syncedCount(out string) int {
+	found := regexp.MustCompile(`✓ Synced (\d+) files?\.`).FindStringSubmatch(out)
+	if found == nil {
+		return 0
+	}
+	count, _ := strconv.Atoi(found[1])
+	return count
 }
 
 func editedClaude(t *testing.T, env paths.Env) {
@@ -214,6 +238,9 @@ func TestSaveCoversChangesThatOnlyUpdateTheRecords(t *testing.T) {
 	if code != 0 || !recorded() || read(t, codexMD(env)) != codex {
 		t.Errorf("exit %d, recorded %v, menus %q:\n%s", code, recorded(), m.shown, out)
 	}
+	if len(m.readyShown) != 0 || !strings.HasSuffix(out, "\n✓ No agent files changed.\n") {
+		t.Errorf("ready menus %q:\n%s", m.readyShown, out)
+	}
 }
 
 func TestACleanReportOffersNothingForRecordsAlone(t *testing.T) {
@@ -367,7 +394,7 @@ func TestSyncCountComesFromThePlanAfterDecisions(t *testing.T) {
 	if err != nil || strings.Contains(label, "decide later") {
 		t.Fatalf("menu %q", m.shown[1])
 	}
-	written := strings.Count(out, "\nwrote ")
+	written := syncedCount(out)
 	if code != 0 || count != written {
 		t.Errorf("exit %d, offered %d files, wrote %d:\n%s", code, count, written, out)
 	}
@@ -444,7 +471,7 @@ func TestKeptHandEditIsCountedAndShownBeforeItIsStored(t *testing.T) {
 
 	out, code := run(t, env, m, doctor.Options{})
 
-	if written := strings.Count(out, "\nwrote "); code != 0 || written != 1 || m.shown[1][0] != "Sync 1 file" {
+	if written := syncedCount(out); code != 0 || written != 1 || m.shown[1][0] != "Sync 1 file" {
 		t.Errorf("exit %d, menu %q, wrote %d:\n%s", code, m.shown[1], written, out)
 	}
 	if !strings.Contains(read(t, codexMD(env)), "twice") {

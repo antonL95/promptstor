@@ -66,7 +66,8 @@ func (d *doctor) firstRun(s *firstRunState) (int, error) {
 		d.w.printf(noteDryRun)
 		return 0, nil
 	}
-	return 0, s.undoable(d.backUpAndWrite(s))
+	err := d.backUpAndWrite(s)
+	return 0, undoable(s.snapshot, err)
 }
 
 func (d *doctor) backUpAndWrite(s *firstRunState) error {
@@ -115,13 +116,6 @@ func (d *doctor) introduce(installed []string) {
 		return
 	}
 	d.w.printf("%s\n", foundLine(installed))
-}
-
-func (s *firstRunState) undoable(err error) error {
-	if err == nil || s.snapshot == "" {
-		return err
-	}
-	return fmt.Errorf("%w; undo what was written with: promptstor restore %s", err, s.snapshot)
 }
 
 func preferredNames(installed []string) []string {
