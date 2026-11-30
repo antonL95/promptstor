@@ -127,6 +127,23 @@ func TestDecisionColoursTheTwoSides(t *testing.T) {
 	}
 }
 
+func TestAHeldUnitsLibrarySideIsAGrayNote(t *testing.T) {
+	p, _ := sized(t, 80, 24, map[string]string{"COLORFGBG": "15;0"})
+	p.profile = colorprofile.TrueColor
+	c := handDecision()
+	c.view.Library, c.view.Held = "", true
+
+	view := decisionFrame(t, p, c)
+
+	st := p.styles()
+	if !strings.Contains(view, st.gray.Render("(not part of this sync)")) {
+		t.Errorf("no gray note:\n%q", view)
+	}
+	if !strings.Contains(view, lipgloss.NewStyle().Foreground(st.green).Render("Keep it under 72 chars.")) {
+		t.Errorf("the edit is not shown:\n%q", view)
+	}
+}
+
 func longDecision() decisionCase {
 	c := handDecision()
 	var library, edit []string

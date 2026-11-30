@@ -27,7 +27,7 @@ const (
 	decisionPosition  = "%d of %d"
 	titleHandEdit     = "%s was edited by hand"
 	titleSeveralEdit  = "Your %s in %s were edited by hand"
-	notInThisSync     = "(not part of this sync)"
+	NotInThisSync     = "(not part of this sync)"
 	detailAckYes      = "Yes accepts that, and %s gets only what it can express."
 	titleAck          = "%s needs your OK for the %s %s"
 	titleGrant        = "Add the runtime grant %s to the library?"
@@ -55,6 +55,7 @@ type DecisionView struct {
 	Library  string
 	Edit     string
 	Removed  bool
+	Held     bool
 	Detail   string
 }
 
@@ -131,10 +132,7 @@ func (d *doctor) handEditView(f drift.Finding, a asking) DecisionView {
 	if err != nil {
 		return v
 	}
-	if !planned && !f.Removal {
-		inLibrary = notInThisSync
-	}
-	v.Library, v.Edit, v.Removed = inLibrary, onDisk, f.Removal
+	v.Library, v.Edit, v.Removed, v.Held = inLibrary, onDisk, f.Removal, !planned && !f.Removal
 	return v
 }
 
@@ -163,7 +161,10 @@ func (a asking) ack(f drift.Finding) DecisionView {
 		where = s.placed(s.location(f), f.Tool)
 	}
 	agents := toolNames(f.Tool)
-	detail := strings.TrimSuffix(f.Detail, ".") + ". " + fmt.Sprintf(detailAckYes, agents)
+	detail := fmt.Sprintf(detailAckYes, agents)
+	if reason := strings.TrimSuffix(f.Detail, "."); reason != "" {
+		detail = reason + ". " + detail
+	}
 	return a.view(fmt.Sprintf(titleAck, agents, s.kindLabel(f.Item), s.subject(f)), where, detail)
 }
 
@@ -320,8 +321,11 @@ func unattendedDecision(v DecisionView) string {
 
 func plainDiff(v DecisionView) string {
 	from := LabelLibrary
-	if v.Removed {
+	switch {
+	case v.Removed:
 		from = removedNote
+	case v.Held:
+		from = NotInThisSync
 	}
 	if v.Library == v.Edit {
 		return v.Edit

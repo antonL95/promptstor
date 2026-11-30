@@ -266,7 +266,7 @@ func handEditChoice(f drift.Finding, before, after staged) string {
 	case f.Removal:
 		return handRemove
 	}
-	return handOverwrite
+	return cmp.Or(after.replaceLabel, handOverwrite)
 }
 
 func (d *doctor) syncStaged(s staged) error {

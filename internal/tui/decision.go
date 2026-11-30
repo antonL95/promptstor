@@ -86,9 +86,12 @@ func decisionBoxes(st styles, v doctor.DecisionView, width, limit int) string {
 	room := side - boxFrame
 	diff := v.Lines()
 	library := box{border: st.indigo, body: []string{boxTitle(st.indigo, doctor.LabelLibrary)}}
-	if v.Removed {
+	switch {
+	case v.Removed:
 		library.body = append(library.body, grayWrapped(st, removedSide, room)...)
-	} else {
+	case v.Held:
+		library.body = append(library.body, grayWrapped(st, doctor.NotInThisSync, room)...)
+	default:
 		library.body = append(library.body, sideRows(st, diff, '-', st.red, room, limit)...)
 	}
 	edit := box{border: st.fuchsia, body: []string{boxTitle(st.fuchsia, doctor.LabelEdit)}}

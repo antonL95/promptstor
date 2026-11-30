@@ -28,6 +28,7 @@ type staged struct {
 	kept         policy.KeptCopies
 	keptChanged  bool
 	keepLabel    string
+	replaceLabel string
 }
 
 type stagedItem struct {

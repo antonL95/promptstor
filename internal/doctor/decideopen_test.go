@@ -72,6 +72,14 @@ func TestTheCounterNeverCountsAQuestionThatWillNotCome(t *testing.T) {
 	}
 }
 
+func TestAnAckWithoutDetailStartsWithWhatYesDoes(t *testing.T) {
+	v := asking{}.ack(drift.Finding{Kind: drift.KindAckRequired, Tool: adapter.Codex, Name: "guard"})
+
+	if v.Detail != "Yes accepts that, and Codex gets only what it can express." {
+		t.Errorf("detail %q", v.Detail)
+	}
+}
+
 func TestAHandEditThatCannotBeReadStillAsks(t *testing.T) {
 	p := &replying{replies: []string{handLeave}}
 	env := paths.Env{Home: t.TempDir()}

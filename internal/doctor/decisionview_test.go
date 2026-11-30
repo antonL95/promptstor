@@ -23,6 +23,7 @@ const (
 	decideLater   = "Decide later (this file is not synced until then)"
 	keepMyEdit    = "Keep my edit, every agent gets it"
 	putBack       = "Put the library version back"
+	putBackHeld   = "Put the library version back (nothing is written while this item is held back)"
 	stopManaged   = "Keep my edit, PromptStor stops managing it here"
 	removeAnyway  = "Remove it anyway"
 	updateRecords = "Update PromptStor's records (no files change)"
@@ -37,6 +38,7 @@ type decided struct {
 type deciding struct {
 	*presenting
 	replies []string
+	prefer  string
 	got     []decided
 }
 
@@ -56,6 +58,9 @@ func (p *deciding) Drift(v doctor.DriftView, actions []string, _ int) (int, erro
 
 func (p *deciding) Decide(v doctor.DecisionView, options []string, def int) (int, error) {
 	p.got = append(p.got, decided{v, slices.Clone(options), def})
+	if at := slices.Index(options, p.prefer); at >= 0 {
+		return at, nil
+	}
 	if len(p.replies) == 0 {
 		return def, nil
 	}
@@ -520,14 +525,33 @@ func TestHeldHandEditStillAsks(t *testing.T) {
 			t.Fatalf("decisions %+v", p.got)
 		}
 		got := p.got[at]
-		if len(got.options) != 3 || got.options[0] != decideLater || got.options[2] != putBack || got.def != 0 {
+		if len(got.options) != 3 || got.options[0] != decideLater || got.options[2] != putBackHeld || got.def != 0 {
 			t.Errorf("options %q default %d", got.options, got.def)
 		}
-		if !strings.Contains(got.view.Edit, "# edited by hand") || got.view.Library != "(not part of this sync)" || !strings.Contains(got.view.Where, shown(env, path)) {
+		if !strings.Contains(got.view.Edit, "# edited by hand") || !got.view.Held || got.view.Library != "" || !strings.Contains(got.view.Where, shown(env, path)) {
 			t.Errorf("view %+v", got.view)
 		}
 		if testenv.TreeHash(t, env.Home) != before {
 			t.Error("the home changed")
+		}
+	})
+	t.Run("put back says nothing is written", func(t *testing.T) {
+		env, path := heldCodexRules(t)
+		edited := read(t, path)
+		p := decidingWith(t)
+		p.prefer = putBackHeld
+
+		code, err := doctor.Run(newEngine(t, env), p, p.out, doctor.Options{})
+
+		if err != nil || code != 0 {
+			t.Fatalf("exit %d, error %v:\n%s", code, err, p.out.String())
+		}
+		rows := p.drifts[len(p.drifts)-1].Rows
+		if !slices.ContainsFunc(rows, func(row doctor.DriftRow) bool { return row.Choice == putBackHeld }) {
+			t.Errorf("rows %+v lack the choice %q", rows, putBackHeld)
+		}
+		if read(t, path) != edited {
+			t.Error("the held file changed")
 		}
 	})
 	for name, opt := range map[string]doctor.Options{"yes": {Yes: true}, "json": {JSON: true, Yes: true}} {

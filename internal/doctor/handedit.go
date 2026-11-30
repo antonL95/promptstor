@@ -16,6 +16,7 @@ const (
 	handLeave     = "Decide later (this file is not synced until then)"
 	handPull      = "Keep my edit, every agent gets it"
 	handOverwrite = "Put the library version back"
+	handHeld      = "Put the library version back (nothing is written while this item is held back)"
 	handRelease   = "Keep my edit, PromptStor stops managing it here"
 	handRemove    = "Remove it anyway"
 
@@ -60,6 +61,7 @@ func (d *doctor) resolveHandEdit(f drift.Finding, s *staged, a asking) error {
 	case at == atLeave:
 		s.unresolved++
 	case at == atReplace:
+		s.replaceLabel = options[atReplace]
 		s.overwrite = append(s.overwrite, unit)
 	case f.Removal:
 		s.releaseUnits = append(s.releaseUnits, unit)
@@ -80,6 +82,9 @@ func (d *doctor) handEditQuestion(f drift.Finding, a asking) (DecisionView, []st
 	}
 	if !f.Removal {
 		options[atKeep] = d.keepLabel(f)
+		if _, planned := a.source.editedUnit(f); !planned {
+			options[atReplace] = handHeld
+		}
 	}
 	return d.handEditView(f, a), options
 }
