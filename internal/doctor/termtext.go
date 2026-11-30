@@ -8,7 +8,6 @@ import (
 
 const (
 	fallbackCols = 80
-	fallbackRows = 24
 	ellipsis     = "…"
 )
 

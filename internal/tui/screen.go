@@ -198,6 +198,5 @@ func (s *screen) barColumns() int {
 	for _, o := range s.options {
 		widest = max(widest, lipgloss.Width(o.key))
 	}
-	const marks = 6
-	return min(max(widest+marks, minBarColumns), max(s.columns-1, 1))
+	return min(max(widest+multiMarks, minBarColumns), max(s.columns-1, 1))
 }

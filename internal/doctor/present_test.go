@@ -62,7 +62,7 @@ func (p *presenting) Summary(_ doctor.SummaryView, actions []string, def int) (i
 
 func (p *presenting) Review([]doctor.DiffView) ([]int, error) {
 	p.t.Error("Review was called")
-	return nil, errors.New("not drawn yet")
+	return nil, nil
 }
 
 func (p *presenting) Result(doctor.ResultView) { p.calls = append(p.calls, "result") }

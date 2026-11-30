@@ -17,6 +17,8 @@ import (
 	"github.com/antonL95/promptstor/internal/policy"
 )
 
+const fallbackRows = 24
+
 func probeChoice(kind library.Kind, name string, reach []string) *choice {
 	it := library.Item{Kind: kind, Name: name}
 	if kind == library.KindPermission {
