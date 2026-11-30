@@ -10,7 +10,7 @@ import (
 	"github.com/antonL95/promptstor/internal/plan"
 )
 
-const loadedTwice = "loaded twice by "
+const LoadedTwice = "loaded twice by "
 
 func (c checker) skillHomes(changes []plan.FileChange) []Finding {
 	var findings []Finding
@@ -29,7 +29,7 @@ func (c checker) skillHomes(changes []plan.FileChange) []Finding {
 		for _, home := range slices.Sorted(maps.Keys(written)) {
 			twice := slices.DeleteFunc(slices.Clone(readers[home]), func(tool string) bool { return reads[tool] < 2 })
 			if len(twice) > 0 {
-				findings = append(findings, Finding{Kind: KindInfo, Path: written[home], Detail: loadedTwice + strings.Join(twice, ", ")})
+				findings = append(findings, Finding{Kind: KindInfo, Path: written[home], Detail: LoadedTwice + strings.Join(twice, ", ")})
 			}
 		}
 	}

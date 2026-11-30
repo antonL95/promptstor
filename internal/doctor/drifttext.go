@@ -23,8 +23,11 @@ var enforcedLabels = []string{"deny", "denies", "permission", "permissions", "ho
 func renderDrift(v DriftView) string {
 	var out strings.Builder
 	head := plainDrift
-	if v.InSync {
+	switch {
+	case v.InSync && v.Lead == leadInSync:
 		head = plainInSync
+	case v.InSync:
+		head = v.Lead
 	}
 	fmt.Fprintln(&out, head)
 	for _, row := range v.Rows {

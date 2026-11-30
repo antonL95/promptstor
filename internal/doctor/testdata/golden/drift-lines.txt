@@ -12,8 +12,8 @@ Drift since the last check:
 
 Known limits (these stay until your setup changes):
   ! Antigravity  enforces 1 deny partly  not enforced in the Antigravity App and IDE
-  · Antigravity  2 items                 Antigravity imported plugins may duplicate PromptStor items and hold secrets in plain text
+  · Antigravity                          Antigravity imported plugins may duplicate PromptStor items and hold secrets in plain text
   ! Codex        can't use 1 MCP server  Codex has no MCP server allow list
   · Cursor       1 rule                  ~/.cursor/rules.md is a symlink; PromptStor leaves it to whoever manages the link
   ! Gemini CLI   can't use 1 rule        ~/.gemini/GEMINI.md: hard link: PromptStor would break the link
-  · Project      1 item                  ~/.agents/skills: loaded twice by cursor, opencode
+  · Project                              ~/.agents/skills: loaded twice by Cursor, opencode

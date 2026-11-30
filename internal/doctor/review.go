@@ -50,12 +50,19 @@ func (d *doctor) review() (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	if d.opt.JSON {
+		if err := d.showJSONDrift(r); err != nil {
+			return 0, err
+		}
+	}
 	kept, err := policy.LoadKeptCopies(d.e.Env.KeptCopiesPath())
 	if err != nil {
 		return 0, err
 	}
-	if err := d.showDrift(r, kept); err != nil {
-		return 0, err
+	if !d.opt.JSON {
+		if err := d.showDrift(r, kept); err != nil {
+			return 0, err
+		}
 	}
 	s := staged{acks: policy.Acks{List: slices.Clone(d.e.Acks.List)}, kept: kept}
 	for _, f := range r.Findings {
@@ -115,14 +122,15 @@ func (d *doctor) review() (int, error) {
 	return 0, nil
 }
 
-func (d *doctor) showDrift(r drift.Report, kept policy.KeptCopies) error {
-	if d.opt.JSON {
-		if err := d.render(r); err != nil {
-			return err
-		}
-		d.reportNotes(r)
-		return nil
+func (d *doctor) showJSONDrift(r drift.Report) error {
+	if err := d.render(r); err != nil {
+		return err
 	}
+	d.reportNotes(r)
+	return nil
+}
+
+func (d *doctor) showDrift(r drift.Report, kept policy.KeptCopies) error {
 	source, err := d.driftSource(kept)
 	if err != nil {
 		return err

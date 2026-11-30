@@ -39,10 +39,12 @@ func (s driftSource) knownLines(findings []drift.Finding) []KnownLine {
 			count = &knownCount{counted: map[string]bool{}}
 			groups[group] = count
 		}
-		identity := cmp.Or(string(f.Item), strings.Join([]string{f.Path, f.Name, f.Detail}, "\x00"))
-		if !count.counted[identity] {
-			count.counted[identity] = true
-			count.what.add(s.kindLabel(f.Item))
+		ids := s.countedItems(f)
+		for _, id := range ids {
+			count.add(string(id), s.kindLabel(id))
+		}
+		if len(ids) == 0 && (group.mark == KnownCannot || group.mark == KnownPartly) {
+			count.add(strings.Join([]string{f.Path, f.Name, f.Detail}, "\x00"), s.kindLabel(f.Item))
 		}
 	}
 	var lines []KnownLine
@@ -53,6 +55,26 @@ func (s driftSource) knownLines(findings []drift.Finding) []KnownLine {
 		return cmp.Or(cmp.Compare(a.Agent, b.Agent), cmp.Compare(a.Mark, b.Mark), cmp.Compare(a.Cause, b.Cause))
 	})
 	return lines
+}
+
+func (c *knownCount) add(identity, label string) {
+	if !c.counted[identity] {
+		c.counted[identity] = true
+		c.what.add(label)
+	}
+}
+
+func (s driftSource) countedItems(f drift.Finding) []library.ID {
+	wholeFile := f.Kind == drift.KindSymlinked || f.Kind == drift.KindExternal || f.Kind == drift.KindUnsupported && f.Name == ""
+	if wholeFile {
+		if ids := s.blockedItems(f.Path); len(ids) > 0 {
+			return ids
+		}
+	}
+	if f.Item != "" {
+		return []library.ID{f.Item}
+	}
+	return nil
 }
 
 func knownAgent(tools string) string {
@@ -108,17 +130,25 @@ func (s driftSource) cause(f drift.Finding) string {
 		}
 	case drift.KindUnresolvedImport:
 		return fmt.Sprintf("%s: %s (%s)", s.path(f.Path), f.Detail, f.Name)
-	case drift.KindDiffers, drift.KindOnlyIn, drift.KindLockViolation:
+	case drift.KindOnlyIn, drift.KindLockViolation:
 		return s.subject(f) + ": " + f.Detail
 	case drift.KindIgnoredFile, drift.KindInfo:
 		switch {
 		case f.Path != "":
-			return s.path(f.Path) + ": " + f.Detail
+			return s.path(f.Path) + ": " + namingAgents(f.Detail)
 		case f.Copy != "":
 			return s.subject(f) + ": " + f.Detail
 		}
 	}
 	return f.Detail
+}
+
+func namingAgents(detail string) string {
+	tools, found := strings.CutPrefix(detail, drift.LoadedTwice)
+	if !found {
+		return detail
+	}
+	return drift.LoadedTwice + toolNames(strings.ReplaceAll(tools, ", ", ","))
 }
 
 func needsSetupCause(detail string) string {

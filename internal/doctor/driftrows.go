@@ -8,6 +8,7 @@ import (
 
 	"github.com/antonL95/promptstor/internal/adapter"
 	"github.com/antonL95/promptstor/internal/drift"
+	"github.com/antonL95/promptstor/internal/library"
 	"github.com/antonL95/promptstor/internal/plan"
 	"github.com/antonL95/promptstor/internal/policy"
 )
@@ -18,7 +19,9 @@ const (
 	rowGrant           = "%s: runtime grant in %s"
 	rowOwnedCopy       = "%s: PromptStor's copy overrides another version in %s"
 	rowAdoptedCopy     = "%s: your copy overrides another version in %s"
-	rowUnenforced      = "%s cannot enforce this deny: %s (%s: %s)"
+	rowUnenforced      = "%s cannot enforce %s: %s (%s: %s)"
+	oneDeny            = "this deny"
+	severalDenies      = "these denies"
 	rowLeftBehind      = "%s: %s"
 	rowConflict        = "%s in %s: %s"
 	rowFileConflict    = "%s (%s): %s; exclude the item for one of those agents"
@@ -56,13 +59,40 @@ func (s driftSource) decisionText(f drift.Finding) string {
 func (s driftSource) byHandText(f drift.Finding) string {
 	switch {
 	case f.Kind == drift.KindUnenforcedDeny:
-		return fmt.Sprintf(rowUnenforced, toolNames(f.Tool), s.subject(f), s.path(f.Path), f.Detail)
+		names, noun := s.denyNames(f), oneDeny
+		if len(names) > 1 {
+			noun = severalDenies
+		}
+		return fmt.Sprintf(rowUnenforced, toolNames(f.Tool), noun, strings.Join(names, ", "), s.path(f.Path), f.Detail)
 	case f.Kind == drift.KindLeftBehind:
 		return fmt.Sprintf(rowLeftBehind, s.path(f.Path), f.Detail)
-	case f.Path != "":
+	case f.Kind == drift.KindSharedConflict && f.Path != "":
 		return fmt.Sprintf(rowFileConflict, s.subject(f), s.path(f.Path), f.Detail)
 	}
 	return fmt.Sprintf(rowConflict, s.subject(f), toolNames(f.Tool), f.Detail)
+}
+
+func (s driftSource) denyNames(f drift.Finding) []string {
+	var denies, protective []string
+	for _, id := range s.blockedItems(f.Path) {
+		it, found := s.items[id]
+		switch {
+		case !found:
+		case isDeny(it):
+			denies = append(denies, it.Name)
+		case it.Kind == library.KindPermission || library.IsEditGuard(it):
+			protective = append(protective, it.Name)
+		}
+	}
+	names := denies
+	if len(names) == 0 {
+		names = protective
+	}
+	if len(names) == 0 {
+		return []string{s.subject(f)}
+	}
+	slices.Sort(names)
+	return slices.Compact(names)
 }
 
 func (s driftSource) syncText(outOfDate []drift.Finding) string {

@@ -2,6 +2,7 @@ package doctor
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/antonL95/promptstor/internal/drift"
@@ -13,6 +14,7 @@ import (
 const (
 	leadInSync      = "Every agent matches the library."
 	leadDrift       = "Since the last check"
+	leadToDecide    = "In sync, with %s to decide."
 	headerFormat    = "%s · library %s · checked just now"
 	shortHashLength = 7
 )
@@ -108,11 +110,14 @@ func driftView(r drift.Report, s driftSource) DriftView {
 			decide = append(decide, f)
 		case f.Kind == drift.KindPending || f.Kind == drift.KindMissing:
 			outOfDate = append(outOfDate, f)
-		case f.Kind == drift.KindUnenforcedDeny || f.Kind == drift.KindLeftBehind || f.Kind == drift.KindSharedConflict:
+		case f.Kind == drift.KindUnenforcedDeny || f.Kind == drift.KindLeftBehind || f.Kind == drift.KindSharedConflict || f.Kind == drift.KindDiffers:
 			byHand = append(byHand, f)
 		default:
 			known = append(known, f)
 		}
+	}
+	if v.InSync && len(decide) > 0 {
+		v.Lead = fmt.Sprintf(leadToDecide, counted(len(decide), "thing"))
 	}
 	for _, f := range decide {
 		v.Rows = append(v.Rows, DriftRow{Group: DriftDecide, Text: s.shown(s.decisionText(f))})
@@ -125,7 +130,7 @@ func driftView(r drift.Report, s driftSource) DriftView {
 	}
 	v.Known = s.knownLines(known)
 	if len(v.Rows) > 0 && len(v.Known) > 0 {
-		v.Rows = append(v.Rows, DriftRow{Group: DriftKnown, Text: counted(len(v.Known), "limit") + ", unchanged"})
+		v.Rows = append(v.Rows, DriftRow{Group: DriftKnown, Text: counted(len(v.Known), "limit")})
 	}
 	return v
 }
@@ -167,6 +172,23 @@ func (s driftSource) editedSubject(f drift.Finding) string {
 		}
 	}
 	return s.subject(f)
+}
+
+func (s driftSource) blockedItems(path string) []library.ID {
+	var ids []library.ID
+	for _, c := range s.changes {
+		if c.Path != path || c.Blocked == "" {
+			continue
+		}
+		for _, u := range c.Units {
+			ids = append(ids, u.Items...)
+		}
+		for _, e := range c.Removed {
+			ids = append(ids, e.Items...)
+		}
+	}
+	slices.Sort(ids)
+	return slices.Compact(ids)
 }
 
 func (s driftSource) kindLabel(id library.ID) string {

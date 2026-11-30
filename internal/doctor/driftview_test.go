@@ -78,7 +78,7 @@ func TestDriftViewGroupsEveryKind(t *testing.T) {
 		{"external", drift.Finding{Kind: drift.KindExternal, Tool: adapter.OpenCode, Item: driftServer, Detail: "managed externally: x"}, DriftKnown, KnownElsewhere},
 		{"ignored file", drift.Finding{Kind: drift.KindIgnoredFile, Tool: adapter.Codex, Path: inHome("a.md"), Detail: "not imported"}, DriftKnown, KnownElsewhere},
 		{"unresolved import", drift.Finding{Kind: drift.KindUnresolvedImport, Tool: adapter.Codex, Name: "b.md", Path: inHome("a.md"), Detail: "line 3: missing"}, DriftKnown, KnownNote},
-		{"differs", drift.Finding{Kind: drift.KindDiffers, Tool: "codex,cursor", Name: "Style", Detail: "differs from claude-code"}, DriftKnown, KnownNote},
+		{"differs", drift.Finding{Kind: drift.KindDiffers, Tool: "codex,cursor", Name: "Style", Detail: "differs from claude-code"}, DriftFixByHand, none},
 		{"only in", drift.Finding{Kind: drift.KindOnlyIn, Tool: adapter.Codex, Name: "Style", Detail: "rule not in cursor"}, DriftKnown, KnownNote},
 		{"lock violation", drift.Finding{Kind: drift.KindLockViolation, Item: driftRule, Name: "commit-style", Detail: "device layer overrides an item locked"}, DriftKnown, KnownNote},
 		{"info note", drift.Finding{Kind: drift.KindInfo, Detail: "loaded twice by cursor, opencode"}, DriftKnown, KnownNote},
@@ -138,6 +138,131 @@ func TestDriftViewInSyncOnlyWithKnownLimits(t *testing.T) {
 	}
 	if out := renderDrift(v); !strings.HasPrefix(out, "In sync. Every agent matches the library.\n\nKnown limits (these stay until your setup changes):\n") {
 		t.Errorf("plain report:\n%s", out)
+	}
+}
+
+func TestNoKindThatBlocksCleanIsKnown(t *testing.T) {
+	for _, kind := range drift.Kinds() {
+		if !kind.BlocksClean() {
+			continue
+		}
+		path := inHome("AGENTS.md")
+		v := viewOf(driftFixture(plan.FileChange{Path: path, Op: plan.OpUpdate}), drift.Finding{Kind: kind, Tool: adapter.Codex, Name: "Style", Path: path, Detail: "x"})
+		if len(v.Known) != 0 || len(v.Rows) != 1 {
+			t.Errorf("%s: rows %+v known %+v, want one row and no known line", kind, v.Rows, v.Known)
+		}
+	}
+}
+
+func TestDriftViewInSyncWithDecisionsSaysSo(t *testing.T) {
+	grant := func(name string) drift.Finding {
+		return drift.Finding{Kind: drift.KindRuntimeGrant, Tool: adapter.ClaudeCode, Name: name}
+	}
+	cases := []struct {
+		findings []drift.Finding
+		want     string
+	}{
+		{[]drift.Finding{grant("Bash(ls)")}, "In sync, with 1 thing to decide."},
+		{[]drift.Finding{grant("Bash(ls)"), grant("Bash(pwd)")}, "In sync, with 2 things to decide."},
+	}
+	for _, c := range cases {
+		v := viewOf(driftFixture(), c.findings...)
+		if !v.InSync || v.Lead != c.want {
+			t.Errorf("in sync %v lead %q, want %q", v.InSync, v.Lead, c.want)
+		}
+		if out := renderDrift(v); !strings.HasPrefix(out, c.want+"\n  Decide   ") {
+			t.Errorf("plain report:\n%s", out)
+		}
+	}
+}
+
+func ruleItems(source *driftSource, n int) []library.ID {
+	var ids []library.ID
+	for i := range n {
+		id := library.ID(fmt.Sprintf("ps_%026d", i))
+		source.items[id] = library.Item{ID: id, Kind: library.KindRule, Name: fmt.Sprintf("rule %d", i)}
+		ids = append(ids, id)
+	}
+	return ids
+}
+
+func TestKnownLinesCountEveryItemOfABlockedFile(t *testing.T) {
+	path := inHome("AGENTS.md")
+	cases := []struct {
+		name string
+		kind drift.FindingKind
+		mark KnownMark
+	}{
+		{"symlinked", drift.KindSymlinked, KnownElsewhere},
+		{"external", drift.KindExternal, KnownElsewhere},
+		{"blocked for another reason", drift.KindUnsupported, KnownCannot},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			source := driftFixture()
+			ids := ruleItems(&source, 4)
+			source.changes = []plan.FileChange{{
+				Path:    path,
+				Blocked: "blocked",
+				Units:   []plan.Unit{{Path: path, Items: ids[:2]}, {Path: path, Items: ids[1:3]}},
+				Removed: []manifest.Entry{{Path: path, Items: ids[3:]}},
+			}}
+			v := viewOf(source, drift.Finding{Kind: c.kind, Tool: adapter.Codex, Item: ids[0], Path: path, Detail: "blocked"})
+			if len(v.Known) != 1 || v.Known[0].Mark != c.mark || v.Known[0].What != "4 rules" {
+				t.Errorf("known %+v, want 4 rules", v.Known)
+			}
+		})
+	}
+	t.Run("a finding about one item", func(t *testing.T) {
+		source := driftFixture()
+		ids := ruleItems(&source, 3)
+		source.changes = []plan.FileChange{{Path: path, Blocked: "blocked", Units: []plan.Unit{{Path: path, Items: ids}}}}
+		v := viewOf(source, drift.Finding{Kind: drift.KindUnsupported, Tool: adapter.Codex, Item: ids[0], Name: "rule 0", Detail: "no"})
+		if len(v.Known) != 1 || v.Known[0].What != "1 rule" {
+			t.Errorf("known %+v, want 1 rule", v.Known)
+		}
+	})
+}
+
+func TestUnenforcedDenyRowNamesEveryDenyOfTheBlockedFile(t *testing.T) {
+	const other = library.ID("ps_0000000000000000000000DV04")
+	path := inHome("settings.json")
+	source := driftFixture(plan.FileChange{Path: path, Blocked: plan.ReasonSymlinked + "x", Units: []plan.Unit{
+		{Path: path, Items: []library.ID{driftRule}},
+		{Path: path, Items: []library.ID{driftDeny}},
+		{Path: path, Items: []library.ID{other}},
+	}})
+	source.items[other] = library.Item{ID: other, Kind: library.KindPermission, Name: "no-env-files", Portable: &library.PortablePermission{DenyPaths: []string{".env"}}}
+	v := viewOf(source, drift.Finding{Kind: drift.KindUnenforcedDeny, Tool: adapter.GeminiCLI, Item: driftRule, Path: path, Detail: "symlinked -> x"})
+	want := "Gemini CLI cannot enforce these denies: no-curl-pipe, no-env-files (~/settings.json: symlinked -> x)"
+	if len(v.Rows) != 1 || v.Rows[0].Text != want {
+		t.Errorf("rows %+v, want %q", v.Rows, want)
+	}
+}
+
+func TestNotesCarryNoCountWithoutAnItem(t *testing.T) {
+	v := viewOf(driftFixture(),
+		drift.Finding{Kind: drift.KindForeign, Tool: adapter.ClaudeCode, Name: "boost", Detail: "Boost regenerates it"},
+		drift.Finding{Kind: drift.KindInfo, Path: inHome(".agents", "skills"), Detail: "loaded twice by cursor, opencode"},
+		drift.Finding{Kind: drift.KindUnsupported, Tool: adapter.Antigravity, Name: "edit guard", Detail: "no edit guard"},
+	)
+	want := []KnownLine{
+		{Agent: "Antigravity", Mark: KnownCannot, What: "1 item", Cause: "no edit guard"},
+		{Agent: "Claude Code", Mark: KnownElsewhere, Cause: "Boost regenerates it"},
+		{Agent: "Project", Mark: KnownNote, Cause: "~/.agents/skills: loaded twice by Cursor, opencode"},
+	}
+	if !slices.Equal(v.Known, want) {
+		t.Errorf("known %+v\nwant  %+v", v.Known, want)
+	}
+}
+
+func TestKnownRowCountsTheLimits(t *testing.T) {
+	v := viewOf(driftFixture(),
+		drift.Finding{Kind: drift.KindRuntimeGrant, Tool: adapter.ClaudeCode, Name: "Bash(ls)"},
+		drift.Finding{Kind: drift.KindForeign, Tool: adapter.ClaudeCode, Name: "boost", Detail: "Boost regenerates it"},
+	)
+	if len(v.Rows) != 2 || v.Rows[1] != (DriftRow{Group: DriftKnown, Text: "1 limit"}) {
+		t.Errorf("rows %+v", v.Rows)
 	}
 }
 
@@ -259,7 +384,7 @@ func TestKnownLinesNameProjectAndSharedFindings(t *testing.T) {
 	want := []KnownLine{
 		{Agent: "Cursor", Mark: KnownCannot, What: "1 MCP server", Cause: "needs API_KEY, headers/Authorization set"},
 		{Agent: "Project", Mark: KnownNote, What: "1 rule", Cause: "commit-style: device layer overrides an item locked"},
-		{Agent: "Several agents", Mark: KnownNote, What: "1 item", Cause: "Style: rule not in claude-code"},
+		{Agent: "Several agents", Mark: KnownNote, Cause: "Style: rule not in claude-code"},
 	}
 	if !slices.Equal(v.Known, want) {
 		t.Errorf("known %+v\nwant  %+v", v.Known, want)
