@@ -85,7 +85,7 @@ func TestFirstRunJSON(t *testing.T) {
 	if doc.Snapshot != "" {
 		t.Errorf("a dry run reports snapshot %q", doc.Snapshot)
 	}
-	for _, prompt := range []string{"Which one do you use most", "(--yes)", "dry run"} {
+	for _, prompt := range []string{"Which agent do you use most", "(--yes)", "dry run"} {
 		if strings.Contains(out, prompt) {
 			t.Errorf("JSON output holds %q:\n%s", prompt, out)
 		}

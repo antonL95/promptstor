@@ -1,0 +1,9 @@
+Rules  3 of 4
+Ticked items go to every agent. Unticked ones stay where they are.
+
+▌ ◉ General          Claude Code and Codex → all agents   
+  ◉ Commit style     Claude Code → all agents
+  ◉ SQL migrations   Codex → all agents
+  ○ Scratch notes    stays in Claude Code only
+
+space tick  a all  / filter  enter done  esc cancel

@@ -489,7 +489,7 @@ func TestFirstRunNeverDeletesAnOriginalTheAgentAlreadyLoads(t *testing.T) {
 func TestFirstRunTurnsOnGuardsAndMCPWithoutAsking(t *testing.T) {
 	env := fixtureHome(t)
 	_, s := firstRun(t, env)
-	if len(s.asked) != 2 || s.asked[0] != "Which one do you use most?\nIts version wins when tools disagree." || !strings.HasPrefix(s.asked[1], applyChanges) {
+	if len(s.asked) != 2 || s.asked[0] != "Which agent do you use most?\nPromptStor gathers the rules, skills and commands of every agent into one library and gives the whole library back to each of them. When two agents have different versions of the same item, this one's version is used." || !strings.HasPrefix(s.asked[1], applyChanges) {
 		t.Errorf("questions asked: %v", s.asked)
 	}
 	cfg, _, err := config.Load(env.ConfigFile())

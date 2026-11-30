@@ -11,12 +11,29 @@ import (
 )
 
 const (
-	detailGap = 3
-	ellipsis  = "…"
-	uncut     = math.MaxInt32
+	detailGap   = 3
+	ellipsis    = "…"
+	uncut       = math.MaxInt32
+	firstMarker = ''
 )
 
-type option struct{ key, label, detail, shownDetail string }
+type option struct {
+	key, label, detail, shownDetail string
+	live                            *tickText
+}
+
+type tickText struct {
+	marker           rune
+	ticked, unticked string
+}
+
+func (o option) columns() int {
+	if o.live == nil {
+		return lipgloss.Width(o.key)
+	}
+	head := strings.TrimSuffix(o.key, string(o.live.marker))
+	return lipgloss.Width(head) + max(lipgloss.Width(o.live.ticked), lipgloss.Width(o.live.unticked))
+}
 
 func splitQuestion(q string) (title, description string) {
 	first, rest, _ := strings.Cut(q, "\n")
@@ -33,10 +50,12 @@ func printableLines(text string) string {
 
 func parseOptions(raw []string, width int) []option {
 	parsed := make([]option, len(raw))
+	unticked := make([]string, len(raw))
 	column := 0
 	for at, text := range raw {
-		label, detail, _ := strings.Cut(text, doctor.DetailSep)
+		label, detail, other := doctor.SplitOption(text)
 		parsed[at] = option{label: doctor.Printable(label), detail: doctor.Printable(detail)}
+		unticked[at] = doctor.Printable(other)
 		if detail != "" {
 			column = max(column, lipgloss.Width(parsed[at].label))
 		}
@@ -46,6 +65,14 @@ func parseOptions(raw []string, width int) []option {
 		lead := o.label
 		if o.detail != "" {
 			lead += strings.Repeat(" ", column-lipgloss.Width(o.label)+detailGap)
+		}
+		if unticked[at] != "" {
+			head := shorten(lead, width-1)
+			room := width - lipgloss.Width(head)
+			live := &tickText{marker: firstMarker + rune(at), ticked: shorten(o.detail, room), unticked: shorten(unticked[at], room)}
+			parsed[at].live = live
+			parsed[at].key = head + string(live.marker)
+			continue
 		}
 		key := shorten(lead+o.detail, width)
 		if shown, whole := strings.CutPrefix(key, lead); whole {

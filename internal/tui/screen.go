@@ -29,6 +29,7 @@ type screen struct {
 	columns int
 
 	tally      func() string
+	ticked     func(at int) bool
 	selectsAll bool
 	staged     *bool
 	reselect   func()
@@ -168,16 +169,33 @@ func (s *screen) decorate(st styles, view string) string {
 	for at, line := range lines {
 		plain := ansi.Strip(line)
 		if strings.HasPrefix(plain, cursorMark) && len(s.options) > 0 {
-			text := strings.TrimRight(plain, " ")
+			text := strings.TrimRight(s.followTick(plain, unstyled), " ")
 			lines[at] = st.bar.Render(text + strings.Repeat(" ", max(width-lipgloss.Width(text), 0)))
 			continue
 		}
-		lines[at] = strings.TrimRight(s.dimDetail(st, line), " ")
+		gray := func(detail string) string { return st.gray.Render(detail) }
+		lines[at] = strings.TrimRight(s.dimDetail(st, s.followTick(line, gray)), " ")
 	}
 	if s.tally != nil {
 		lines[0] += "  " + st.gray.Render(s.tally())
 	}
 	return strings.TrimRight(strings.Join(lines, "\n"), "\n ")
+}
+
+func unstyled(text string) string { return text }
+
+func (s *screen) followTick(line string, style func(string) string) string {
+	for at, o := range s.options {
+		if o.live == nil || !strings.ContainsRune(line, o.live.marker) {
+			continue
+		}
+		detail := o.live.unticked
+		if s.ticked(at) {
+			detail = o.live.ticked
+		}
+		return strings.Replace(line, string(o.live.marker), style(detail), 1)
+	}
+	return line
 }
 
 func (s *screen) dimDetail(st styles, line string) string {
@@ -196,7 +214,7 @@ func (s *screen) dimDetail(st styles, line string) string {
 func (s *screen) barColumns() int {
 	widest := 0
 	for _, o := range s.options {
-		widest = max(widest, lipgloss.Width(o.key))
+		widest = max(widest, o.columns())
 	}
 	return min(max(widest+multiMarks, minBarColumns), max(s.columns-1, 1))
 }

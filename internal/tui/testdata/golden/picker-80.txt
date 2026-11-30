@@ -1,0 +1,12 @@
+Which agent do you use most?
+PromptStor gathers the rules, skills and commands of every agent into one
+library and gives the whole library back to each of them. When two agents have
+different versions of the same item, this one's version is used.
+
+  Antigravity   0 items
+▌ Claude Code   36 items      
+  Codex         24 items
+  Gemini CLI    12 items
+  opencode      4 items
+
+↑↓ move  enter choose  esc cancel

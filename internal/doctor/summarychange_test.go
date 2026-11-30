@@ -92,7 +92,10 @@ func TestChangeListNamesAgentsThatKeepTheirOwnCopy(t *testing.T) {
 	p, _ := changeOnce(t, env, adapter.Codex)
 
 	at := slices.IndexFunc(p.lists["Rules"], func(o string) bool { return strings.HasPrefix(o, "Testing") })
-	if at < 0 || !strings.HasSuffix(p.lists["Rules"][at], "; Claude Code keeps its own") {
+	if at < 0 {
+		t.Fatalf("rules list %q has no Testing", p.lists["Rules"])
+	}
+	if _, ticked, _ := SplitOption(p.lists["Rules"][at]); !strings.HasSuffix(ticked, "; Claude Code keeps its own") {
 		t.Errorf("rules list %q does not name the kept copy", p.lists["Rules"])
 	}
 }
@@ -102,7 +105,7 @@ func TestWhereItGoesSkipsLinkedCopies(t *testing.T) {
 	ch.winner = adapter.Codex
 	ch.kept = map[string]string{adapter.GeminiCLI: keptOwnFile, adapter.ClaudeCode: keptOwnFile, adapter.OpenCode: keptLinked}
 
-	got := whereItGoes(ch, &firstRunChoices{primary: adapter.Codex})
+	got := whereItGoes(ch)
 
 	if want := "all agents; Claude Code and Gemini CLI keep their own"; got != want {
 		t.Errorf("whereItGoes = %q, want %q", got, want)
@@ -111,8 +114,8 @@ func TestWhereItGoesSkipsLinkedCopies(t *testing.T) {
 
 func TestChangeListThroughTheLinePrompterPutsWhereItGoesInParens(t *testing.T) {
 	both := []string{adapter.ClaudeCode, adapter.Codex}
-	long := probeChoice(library.KindRule, "a rule name far longer than the list allows", both)
-	items := []*choice{long, probeChoice(library.KindRule, "short\tname", both)}
+	long := gridChoice(library.KindRule, "a rule name far longer than the list allows", GroupShared, []string{adapter.ClaudeCode}, both)
+	items := []*choice{long, gridChoice(library.KindRule, "short\tname", GroupShared, both, both)}
 	var out strings.Builder
 	d := summaryDoctor(fiveAgentHome(t), LinePrompter(strings.NewReader("\n"), &out, true, false), Options{})
 	s := &firstRunState{choices: &firstRunChoices{primary: adapter.Codex, tools: both, items: items}}
@@ -122,10 +125,33 @@ func TestChangeListThroughTheLinePrompterPutsWhereItGoesInParens(t *testing.T) {
 	}
 
 	want := "Rules: Space to tick, Enter when done\n" +
-		"  1) a rule name far longer … (all agents)\n" +
-		"  2) short name (all agents)\n" +
+		"Ticked items go to every agent. Unticked ones stay where they are.\n" +
+		"  1) a rule name far longer … (Claude Code → all agents)\n" +
+		"  2) short name (Codex and Claude Code → all agents)\n" +
 		"choose, separated by commas [1,2]: "
 	if out.String() != want {
 		t.Errorf("change list:\n%q\nwant:\n%q", out.String(), want)
+	}
+}
+
+func TestLinePrompterShowsTheTextForTheInitialTick(t *testing.T) {
+	var out strings.Builder
+	p := LinePrompter(strings.NewReader("two (stays in Codex only)\n"), &out, true, false)
+	opts := []string{
+		"one" + DetailSep + "Codex → all agents" + DetailSep + "stays in Codex only",
+		"two" + DetailSep + "Codex → all agents" + DetailSep + "stays in Codex only",
+	}
+
+	picked, err := p.MultiSelect("Rules", opts, []int{0})
+
+	if err != nil || !slices.Equal(picked, []int{1}) {
+		t.Fatalf("MultiSelect = %v, %v; want [1]", picked, err)
+	}
+	want := "Rules\n" +
+		"  1) one (Codex → all agents)\n" +
+		"  2) two (stays in Codex only)\n" +
+		"choose, separated by commas [1]: "
+	if out.String() != want {
+		t.Errorf("list:\n%q\nwant:\n%q", out.String(), want)
 	}
 }

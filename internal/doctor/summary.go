@@ -432,8 +432,12 @@ func (d *doctor) askSummary(c *firstRunChoices, opts []string) (int, error) {
 }
 
 func (d *doctor) resettle(s *firstRunState) error {
+	return d.quietly(func() error { return d.settle(s) })
+}
+
+func (d *doctor) quietly(run func() error) error {
 	shown := d.w
 	d.w = &writer{w: io.Discard}
 	defer func() { d.w = shown }()
-	return d.settle(s)
+	return run()
 }

@@ -2,14 +2,17 @@ package doctor
 
 import (
 	"fmt"
+	"maps"
 	"slices"
+	"strings"
 
 	"github.com/antonL95/promptstor/internal/library"
 )
 
 const (
-	TickHint  = ": Space to tick, Enter when done"
-	pickLabel = 24
+	TickHint   = ": Space to tick, Enter when done"
+	changeHint = "Ticked items go to every agent. Unticked ones stay where they are."
+	pickLabel  = 24
 )
 
 type changeList struct {
@@ -87,15 +90,24 @@ func (d *doctor) changeAgents(s *firstRunState) error {
 }
 
 func (d *doctor) changeList(s *firstRunState, title string, items []*choice) error {
+	asTicked, err := d.asTicked(s, items)
+	if err != nil {
+		return err
+	}
 	labels := make([]string, len(items))
 	var ticked []int
 	for at, ch := range items {
-		labels[at] = truncate(ch.cand.it.Name, pickLabel) + DetailSep + whereItGoes(ch, s.choices)
+		from := agentList(s.choices.holders(ch))
+		labels[at] = strings.Join([]string{
+			truncate(ch.cand.it.Name, pickLabel),
+			from + " → " + whereItGoes(asTicked[at]),
+			"stays in " + from + " only",
+		}, DetailSep)
 		if ch.shared() {
 			ticked = append(ticked, at)
 		}
 	}
-	picked, err := d.p.MultiSelect(title+TickHint, labels, ticked)
+	picked, err := d.p.MultiSelect(title+TickHint+"\n"+changeHint, labels, ticked)
 	if err != nil {
 		return err
 	}
@@ -109,6 +121,52 @@ func (d *doctor) changeList(s *firstRunState, title string, items []*choice) err
 		}
 	}
 	return nil
+}
+
+func (d *doctor) asTicked(s *firstRunState, items []*choice) ([]*choice, error) {
+	forms := slices.Clone(items)
+	var rounds [][]int
+	versions := map[string]int{}
+	for at, ch := range items {
+		if ch.shared() {
+			continue
+		}
+		round := 0
+		if perTool(ch.cand.it.Kind) {
+			round = versions[versionName(ch)]
+			versions[versionName(ch)]++
+		}
+		if round == len(rounds) {
+			rounds = append(rounds, nil)
+		}
+		rounds[round] = append(rounds[round], at)
+	}
+	for _, round := range rounds {
+		trial := *s
+		trial.share = map[string]bool{}
+		maps.Copy(trial.share, s.share)
+		for _, at := range round {
+			for _, other := range s.choices.items {
+				if perTool(other.cand.it.Kind) && versionName(other) == versionName(items[at]) {
+					trial.share[other.key] = false
+				}
+			}
+			trial.share[items[at].key] = true
+		}
+		var decided *firstRunChoices
+		if err := d.quietly(func() (err error) {
+			decided, err = d.decide(&trial)
+			return err
+		}); err != nil {
+			return nil, err
+		}
+		for _, at := range round {
+			if found := slices.IndexFunc(decided.items, func(ch *choice) bool { return ch.key == items[at].key }); found >= 0 {
+				forms[at] = decided.items[found]
+			}
+		}
+	}
+	return forms, nil
 }
 
 func onePerName(items []*choice, picked []int) []int {
@@ -129,16 +187,10 @@ func onePerName(items []*choice, picked []int) []int {
 	})
 }
 
-func whereItGoes(ch *choice, c *firstRunChoices) string {
-	if !ch.shared() {
-		return agentList(ch.reach) + " only"
-	}
+func whereItGoes(ch *choice) string {
 	where := "all agents"
 	if len(ch.unsupported) > 0 {
 		where = "all agents but " + agentList(ch.unsupported)
-	}
-	if len(ch.versions) == 1 && ch.winner != c.primary {
-		where += " (from " + agentName(ch.winner) + ")"
 	}
 	switch own := keepingOwn(ch); len(own) {
 	case 0:

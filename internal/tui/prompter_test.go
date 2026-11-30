@@ -17,6 +17,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/huh/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 
@@ -782,6 +783,97 @@ func TestMultiSelectCountStaysWhileAFilterIsApplied(t *testing.T) {
 	first, _, _ := strings.Cut(ansi.Strip(s.View().Content), "\n")
 	if !strings.HasPrefix(first, "Rules") || !strings.HasSuffix(first, "  2 of 2") {
 		t.Errorf("title = %q", first)
+	}
+}
+
+func TestMultiSelectRowTextFollowsTick(t *testing.T) {
+	const (
+		codexTo    = "Codex → all agents"
+		codexStays = "stays in Codex only"
+		geminiTo   = "Gemini CLI → all agents"
+		geminiStay = "stays in Gemini CLI only"
+	)
+	opts := []string{
+		"docs\t" + codexTo + "\t" + codexStays,
+		"docs\t" + geminiTo + "\t" + geminiStay,
+		"plain\talways this",
+	}
+	p, _ := prompter(t, nil)
+	s := p.multiSelectScreen("Rules", opts, &[]int{0})
+	firstFrame(s)
+	rows := func() []string {
+		var found []string
+		for line := range strings.SplitSeq(ansi.Strip(s.View().Content), "\n") {
+			if _, row, marked := cutTick(line); marked {
+				found = append(found, strings.Join(strings.Fields(row), " "))
+			}
+		}
+		return found
+	}
+	check := func(after string, want ...string) {
+		t.Helper()
+		if got := rows(); !slices.Equal(got, want) {
+			t.Errorf("after %s the rows are %q, want %q", after, got, want)
+		}
+	}
+	press := func(code rune) { s.Update(tea.KeyPressMsg{Code: code, Text: string(code)}) }
+
+	check("opening", "docs "+codexTo, "docs "+geminiStay, "plain always this")
+	press(tea.KeySpace)
+	check("unticking", "docs "+codexStays, "docs "+geminiStay, "plain always this")
+	press(tea.KeySpace)
+	check("reticking", "docs "+codexTo, "docs "+geminiStay, "plain always this")
+	press('a')
+	check("ticking all", "docs "+codexTo, "docs "+geminiTo, "plain always this")
+	press('a')
+	check("clearing all", "docs "+codexStays, "docs "+geminiStay, "plain always this")
+	s.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	press(tea.KeySpace)
+	check("ticking the second row", "docs "+codexStays, "docs "+geminiTo, "plain always this")
+	press('/')
+	press('d')
+	s.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	press('a')
+	check("ticking all that is filtered", "docs "+codexTo, "docs "+geminiTo)
+}
+
+func cutTick(line string) (before, row string, found bool) {
+	for _, mark := range []string{"◉ ", "○ "} {
+		if before, row, found = strings.Cut(line, mark); found {
+			return before, row, true
+		}
+	}
+	return line, "", false
+}
+
+func TestMultiSelectRowTextThatFollowsTheTickIsDimmedAndCut(t *testing.T) {
+	long := "stays in " + strings.Repeat("Antigravity, ", 8) + "and opencode only"
+	p, _ := prompter(t, nil)
+	p.profile = colorprofile.TrueColor
+	view := firstFrame(p.multiSelectScreen("Rules", []string{"short\ta\tb", "Testing\tx → all agents\t" + long}, &[]int{}))
+	if dimmed := p.styles().gray.Render("stays in"); !strings.Contains(view, strings.TrimSuffix(dimmed, "\x1b[m")) {
+		t.Errorf("a live detail is not dimmed:\n%q", view)
+	}
+	for line := range strings.SplitSeq(ansi.Strip(view), "\n") {
+		if lipgloss.Width(line) > 80 {
+			t.Errorf("a row is wider than the screen: %q", line)
+		}
+	}
+	for _, r := range view {
+		if r >= 0xE000 && r <= 0xF8FF {
+			t.Fatalf("a placeholder reached the view:\n%q", view)
+		}
+	}
+}
+
+func TestSettledLineAfterAListThatFollowsTheTickListsNamesOnly(t *testing.T) {
+	p, out := prompter(t, nil, space, space, enter)
+	opts := []string{"Testing\tCodex → all agents\tstays in Codex only"}
+	if _, err := p.MultiSelect("Rules"+doctor.TickHint, opts, []int{0}); err != nil {
+		t.Fatal(err)
+	}
+	if shown := ansi.Strip(out.String()); !strings.HasSuffix(shown, "✓ Rules  Testing\n") {
+		t.Errorf("output ends with %q", tail(shown))
 	}
 }
 

@@ -115,6 +115,10 @@ func gridColumns(c *firstRunChoices) []string {
 	return append([]string{c.primary}, others...)
 }
 
+func (c *firstRunChoices) holders(ch *choice) []string {
+	return slices.DeleteFunc(gridColumns(c), func(tool string) bool { return c.flowOf(ch, tool) != flowHas })
+}
+
 func agentGrid(c *firstRunChoices) AgentGrid {
 	columns := gridColumns(c)
 	rows := map[string]*GridRow{}

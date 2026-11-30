@@ -13,6 +13,12 @@ import (
 
 const DetailSep = "\t"
 
+func SplitOption(opt string) (label, detail, unticked string) {
+	label, rest, _ := strings.Cut(opt, DetailSep)
+	detail, unticked, _ = strings.Cut(rest, DetailSep)
+	return label, detail, unticked
+}
+
 var (
 	ErrNoAnswer   = errors.New("no answer")
 	ErrCancelled  = errors.New("cancelled")
@@ -93,6 +99,7 @@ func (p *linePrompter) MultiSelect(q string, opts []string, defs []int) ([]int, 
 	if err := p.ready(); err != nil {
 		return nil, err
 	}
+	opts = atTicks(opts, defs)
 	p.options(q, opts)
 	if p.yes {
 		var labels []string
@@ -224,6 +231,21 @@ func (p *linePrompter) options(q string, opts []string) {
 	for i, opt := range opts {
 		p.printf("  %d) %s\n", i+1, inParens(opt))
 	}
+}
+
+func atTicks(opts []string, ticked []int) []string {
+	shown := slices.Clone(opts)
+	for at, opt := range opts {
+		label, detail, unticked := SplitOption(opt)
+		if unticked == "" {
+			continue
+		}
+		if !slices.Contains(ticked, at) {
+			detail = unticked
+		}
+		shown[at] = label + DetailSep + detail
+	}
+	return shown
 }
 
 func inParens(opt string) string {

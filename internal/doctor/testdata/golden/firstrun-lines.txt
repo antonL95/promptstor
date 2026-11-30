@@ -1,6 +1,6 @@
 PromptStor found 3 coding agents: Claude Code, Codex and Gemini CLI.
-Which one do you use most?
-Its version wins when tools disagree.
+Which agent do you use most?
+PromptStor gathers the rules, skills and commands of every agent into one library and gives the whole library back to each of them. When two agents have different versions of the same item, this one's version is used.
   1) Claude Code (5 items)
   2) Codex (4 items)
   3) Gemini CLI (1 item)

@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	questionPrimary   = "Which one do you use most?\nIts version wins when tools disagree."
+	questionPrimary   = "Which agent do you use most?\nPromptStor gathers the rules, skills and commands of every agent into one library and gives the whole library back to each of them. When two agents have different versions of the same item, this one's version is used."
 	noToolsDetected   = "No supported agent was found on this machine. Nothing to do.\n"
 	errUnknownPrimary = "primary tool %q is not installed"
 	errUnknownTool    = "tool %q is not installed"
