@@ -10,14 +10,33 @@ import (
 	"unicode/utf8"
 )
 
-const leadFormat = "Every agent gets everything shared. Where two disagree, %s is used."
+const (
+	leadFormat    = "Every agent gets everything shared. Where two disagree, %s is used."
+	alreadyShared = "Every agent already has everything shared."
+)
 
 func leadLine(c *firstRunChoices) string {
-	version := agentName(c.primary) + "'s version"
-	if slices.ContainsFunc(differences(c), func(ch *choice) bool { return ch.winner != c.primary }) {
-		version = "the version you chose"
+	return fmt.Sprintf(leadFormat, usedVersion(c))
+}
+
+func usedVersion(c *firstRunChoices) string {
+	if slices.ContainsFunc(differences(c), func(ch *choice) bool { return ch.reviewed }) {
+		return "the version you chose"
 	}
-	return fmt.Sprintf(leadFormat, version)
+	primary := agentName(c.primary) + "'s version"
+	switch winners := differenceWinners(c); len(winners) {
+	case 0:
+		return primary
+	case 1:
+		return agentName(winners[0]) + "'s version"
+	}
+	return primary + " where it has one"
+}
+
+func (g AgentGrid) anyCannot() bool {
+	return slices.ContainsFunc(g.Kinds, func(row GridRow) bool {
+		return slices.ContainsFunc(row.Cells, func(cell GridCell) bool { return cell.Cannot > 0 })
+	})
 }
 
 func (g AgentGrid) anyGains() bool {
@@ -60,17 +79,14 @@ func (c *firstRunChoices) flowOf(ch *choice, tool string) flow {
 	if _, has := ch.versions[tool]; has {
 		return flowHas
 	}
-	reason, own := ch.kept[tool]
+	_, own := ch.kept[tool]
 	switch {
-	case ch.group == GroupKept:
-		if own && reason != keptLinked {
-			return flowHas
-		}
-		return flowNone
 	case own && c.heldBySibling(ch, tool):
 		return flowNone
 	case own:
 		return flowHas
+	case ch.group == GroupKept:
+		return flowNone
 	case slices.Contains(ch.partly, tool):
 		return flowPartly
 	case slices.Contains(ch.reach, tool):

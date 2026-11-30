@@ -30,9 +30,11 @@ func summaryView(c *firstRunChoices) SummaryView {
 	} else {
 		v.Grid = agentGrid(c)
 	}
-	if v.Grid.anyGains() {
-		v.Lead = leadLine(c)
-		v.Gains = gainsLines(c)
+	switch {
+	case v.Grid.anyGains():
+		v.Lead, v.Gains = leadLine(c), gainsLines(c)
+	case len(v.Grid.Kinds) > 0 && counts.shared.total() > 0 && !v.Grid.anyCannot():
+		v.Lead, v.Gains = leadLine(c), []string{alreadyShared}
 	}
 	if len(v.Grid.Kinds) == 0 {
 		if v.Only == "" {

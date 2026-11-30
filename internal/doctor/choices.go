@@ -33,6 +33,7 @@ type choice struct {
 	partly      []string
 	versions    map[string]library.Item
 	winner      string
+	reviewed    bool
 	replaces    []plan.SnapshotEntry
 	kept        map[string]string
 }
@@ -127,6 +128,7 @@ func (ch *choice) holdAll(tools []string) {
 func (s *firstRunState) override(ch *choice) {
 	if winner, found := s.winners[ch.key]; found && ch.group == GroupDifferent {
 		ch.switchTo(winner)
+		ch.reviewed = true
 	}
 	if share, found := s.share[ch.key]; found && changeable(ch) && share != ch.shared() {
 		ch.setShared(share)

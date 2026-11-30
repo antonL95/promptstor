@@ -201,13 +201,17 @@ func orNothing(s string) string {
 	return s
 }
 
-func winnerPhrase(c *firstRunChoices) string {
-	winners := map[string]bool{}
+func differenceWinners(c *firstRunChoices) []string {
+	var winners []string
 	for _, ch := range differences(c) {
-		winners[ch.winner] = true
+		winners = append(winners, ch.winner)
 	}
-	if len(winners) == 1 {
-		return agentName(slices.Collect(maps.Keys(winners))[0]) + "'s version"
+	return union(nil, winners)
+}
+
+func winnerPhrase(c *firstRunChoices) string {
+	if winners := differenceWinners(c); len(winners) == 1 {
+		return agentName(winners[0]) + "'s version"
 	}
 	return "the chosen version"
 }

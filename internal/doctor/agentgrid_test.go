@@ -1,6 +1,7 @@
 package doctor
 
 import (
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -138,22 +139,25 @@ func TestAgentGridCountsASiblingVersionOnce(t *testing.T) {
 		ticks:   map[string][]string{"MCP servers": {"docs"}},
 	}
 	d, s := settled(t, summaryHome(t), p, adapter.Codex)
-	had := func() int {
+	servers := func() GridCell {
 		for _, row := range agentGrid(s.choices).Kinds {
 			if row.Label == "MCP servers" {
-				return row.Cells[0].Has
+				return row.Cells[0]
 			}
 		}
-		return 0
+		return GridCell{}
 	}
-	before := had()
+	before := servers()
 
 	if _, err := d.summaryLoop(s); err != nil {
 		t.Fatal(err)
 	}
 
-	if after := had(); before == 0 || after != before {
-		t.Errorf("Codex has %d MCP servers after sharing one docs version, had %d", after, before)
+	if after := servers(); before.Has == 0 || after != (GridCell{Has: before.Has}) {
+		t.Errorf("Codex MCP cell %+v after sharing one docs version, had %d", after, before.Has)
+	}
+	if codex := gainsLines(s.choices)[0]; !strings.HasPrefix(codex, "Codex ") || strings.Contains(codex, "MCP server") {
+		t.Errorf("gains line %q", codex)
 	}
 }
 
@@ -170,28 +174,46 @@ func TestAgentGridCountsWhatAnUntickedDifferenceLeavesBehind(t *testing.T) {
 		t.Errorf("cells %+v, want %+v", got, want)
 	}
 
-	different.kept = map[string]string{adapter.Codex: keptLinked}
-	if got := agentGrid(c).Kinds[0].Cells[1]; got != (GridCell{}) {
-		t.Errorf("a linked copy is counted: %+v", got)
+}
+
+func TestAgentGridCountsALinkedCopyAsHad(t *testing.T) {
+	claude, codex := adapter.ClaudeCode, adapter.Codex
+	for _, group := range []Group{GroupShared, GroupKept} {
+		ch := gridChoice(library.KindSkill, "linked", group, []string{claude}, []string{claude, codex})
+		ch.kept = map[string]string{codex: keptLinked}
+		c := &firstRunChoices{primary: claude, tools: []string{claude, codex}, items: []*choice{ch}}
+
+		if got := agentGrid(c).Kinds[0].Cells[1]; got != (GridCell{Has: 1}) {
+			t.Errorf("group %v: cell %+v", group, got)
+		}
 	}
 }
 
 func TestLeadNamesTheVersionThatIsUsed(t *testing.T) {
+	claude, codex, gemini := adapter.ClaudeCode, adapter.Codex, adapter.GeminiCLI
+	type won struct {
+		by       string
+		reviewed bool
+	}
 	for _, tc := range []struct {
-		name    string
-		winners []string
-		want    string
+		name string
+		won  []won
+		want string
 	}{
 		{"no differences", nil, "Codex's version"},
-		{"the primary wins", []string{adapter.Codex}, "Codex's version"},
-		{"another agent wins", []string{adapter.ClaudeCode}, "the version you chose"},
-		{"mixed winners", []string{adapter.Codex, adapter.ClaudeCode}, "the version you chose"},
+		{"the primary wins", []won{{by: codex}}, "Codex's version"},
+		{"one other agent wins what the primary lacks", []won{{by: claude}, {by: claude}}, "Claude Code's version"},
+		{"the primary wins some and lacks others", []won{{by: codex}, {by: claude}}, "Codex's version where it has one"},
+		{"two other agents win", []won{{by: claude}, {by: gemini}}, "Codex's version where it has one"},
+		{"another agent chosen in review", []won{{by: claude, reviewed: true}}, "the version you chose"},
+		{"the primary chosen in review", []won{{by: codex, reviewed: true}}, "the version you chose"},
+		{"review and default mixed", []won{{by: codex}, {by: claude, reviewed: true}}, "the version you chose"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := gridChoices()
-			for _, winner := range tc.winners {
-				different := gridChoice(library.KindRule, "Testing "+winner, GroupDifferent, c.tools, c.tools)
-				different.winner = winner
+			for at, w := range tc.won {
+				different := gridChoice(library.KindRule, fmt.Sprint("Testing ", at), GroupDifferent, c.tools, c.tools)
+				different.winner, different.reviewed = w.by, w.reviewed
 				c.items = append(c.items, different)
 			}
 			want := "Every agent gets everything shared. Where two disagree, " + tc.want + " is used."
@@ -200,6 +222,63 @@ func TestLeadNamesTheVersionThatIsUsed(t *testing.T) {
 				t.Errorf("lead %q, want %q", got, want)
 			}
 		})
+	}
+}
+
+func TestOverrideRecordsAReviewedWinner(t *testing.T) {
+	_, s := settled(t, summaryHome(t), &summaryPrompter{}, adapter.Codex)
+	testing_ := findChoice(t, s.choices, library.KindRule, "Testing")
+	if testing_.reviewed || !strings.Contains(summaryView(s.choices).Lead, "Codex's version is used.") {
+		t.Fatalf("before review: reviewed %v, lead %q", testing_.reviewed, summaryView(s.choices).Lead)
+	}
+	s.winners = map[string]string{testing_.key: adapter.ClaudeCode}
+
+	if err := s.settleWith(summaryDoctor(summaryHome(t), &summaryPrompter{}, Options{})); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := findChoice(t, s.choices, library.KindRule, "Testing"); !got.reviewed || got.winner != adapter.ClaudeCode {
+		t.Errorf("reviewed %v winner %s", got.reviewed, got.winner)
+	}
+	if lead := summaryView(s.choices).Lead; !strings.Contains(lead, "the version you chose is used.") {
+		t.Errorf("lead %q", lead)
+	}
+}
+
+func TestSummarySaysWhenEveryAgentAlreadyHasEverything(t *testing.T) {
+	both := []string{adapter.ClaudeCode, adapter.Codex}
+	c := &firstRunChoices{primary: adapter.ClaudeCode, tools: both, items: []*choice{
+		gridChoice(library.KindRule, "Both", GroupShared, both, both),
+		gridChoice(library.KindHook, "format", GroupKept, []string{adapter.ClaudeCode}, []string{adapter.ClaudeCode}),
+	}}
+
+	v := summaryView(c)
+
+	if want := []string{"Every agent already has everything shared."}; v.Lead == "" || !slices.Equal(v.Gains, want) {
+		t.Errorf("lead %q, gains %q", v.Lead, v.Gains)
+	}
+	want := summaryTitle + `
+
+  Every agent gets everything shared. Where two disagree, Claude Code's version
+    is used.
+
+  Every agent already has everything shared.
+
+  Keep with their agent      1 hook
+`
+	if got := renderSummary(c); !strings.HasPrefix(got, want) {
+		t.Errorf("summary:\n%s", got)
+	}
+}
+
+func TestNoFlowWhenNothingIsShared(t *testing.T) {
+	both := []string{adapter.ClaudeCode, adapter.Codex}
+	c := &firstRunChoices{primary: adapter.ClaudeCode, tools: both, items: []*choice{
+		gridChoice(library.KindHook, "format", GroupKept, []string{adapter.ClaudeCode}, []string{adapter.ClaudeCode}),
+	}}
+
+	if v := summaryView(c); v.Lead != "" || v.Gains != nil {
+		t.Errorf("lead %q, gains %q", v.Lead, v.Gains)
 	}
 }
 
