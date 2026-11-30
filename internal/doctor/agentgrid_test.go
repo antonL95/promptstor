@@ -173,7 +173,6 @@ func TestAgentGridCountsWhatAnUntickedDifferenceLeavesBehind(t *testing.T) {
 	if got := agentGrid(c).Kinds[0].Cells; !slices.Equal(got, want) {
 		t.Errorf("cells %+v, want %+v", got, want)
 	}
-
 }
 
 func TestAgentGridCountsALinkedCopyAsHad(t *testing.T) {
@@ -227,11 +226,11 @@ func TestLeadNamesTheVersionThatIsUsed(t *testing.T) {
 
 func TestOverrideRecordsAReviewedWinner(t *testing.T) {
 	_, s := settled(t, summaryHome(t), &summaryPrompter{}, adapter.Codex)
-	testing_ := findChoice(t, s.choices, library.KindRule, "Testing")
-	if testing_.reviewed || !strings.Contains(summaryView(s.choices).Lead, "Codex's version is used.") {
-		t.Fatalf("before review: reviewed %v, lead %q", testing_.reviewed, summaryView(s.choices).Lead)
+	different := findChoice(t, s.choices, library.KindRule, "Testing")
+	if different.reviewed || !strings.Contains(summaryView(s.choices).Lead, "Codex's version is used.") {
+		t.Fatalf("before review: reviewed %v, lead %q", different.reviewed, summaryView(s.choices).Lead)
 	}
-	s.winners = map[string]string{testing_.key: adapter.ClaudeCode}
+	s.winners = map[string]string{different.key: adapter.ClaudeCode}
 
 	if err := s.settleWith(summaryDoctor(summaryHome(t), &summaryPrompter{}, Options{})); err != nil {
 		t.Fatal(err)
@@ -282,7 +281,34 @@ func TestNoFlowWhenNothingIsShared(t *testing.T) {
 	}
 }
 
-func TestNoFlowWhenNoAgentGainsAnything(t *testing.T) {
+func TestDifferencesRowIsWordedLikeTheLead(t *testing.T) {
+	claude, gemini := adapter.ClaudeCode, adapter.GeminiCLI
+	for _, tc := range []struct {
+		name     string
+		reviewed bool
+		want     string
+	}{
+		{"two default winners", false, "2 items, Codex's version where it has one replaces the others"},
+		{"one of them reviewed", true, "2 items, the chosen version replaces the others"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := gridChoices()
+			for at, winner := range []string{claude, gemini} {
+				different := gridChoice(library.KindRule, fmt.Sprint("Testing ", at), GroupDifferent, c.tools, c.tools)
+				different.winner, different.reviewed = winner, tc.reviewed && at == 0
+				c.items = append(c.items, different)
+			}
+
+			rows := summaryView(c).Rows
+
+			if want := []SummaryRow{{Group: GroupDifferent, Value: tc.want}}; !slices.Equal(rows, want) {
+				t.Errorf("rows %+v, want %+v", rows, want)
+			}
+		})
+	}
+}
+
+func TestGainsLinesShowWhatAnAgentCannotTake(t *testing.T) {
 	both := []string{adapter.ClaudeCode, adapter.Codex}
 	refused := gridChoice(library.KindRule, "Claude only", GroupShared, []string{adapter.ClaudeCode}, []string{adapter.ClaudeCode})
 	refused.unsupported = []string{adapter.Codex}
@@ -293,11 +319,12 @@ func TestNoFlowWhenNoAgentGainsAnything(t *testing.T) {
 
 	v := summaryView(c)
 
-	if v.Lead != "" || v.Gains != nil || len(v.Grid.Kinds) != 2 {
+	want := []string{"Claude Code  gains nothing", "Codex        gains nothing; cannot take 1 rule"}
+	if v.Lead == "" || !slices.Equal(v.Gains, want) || len(v.Grid.Kinds) != 2 {
 		t.Errorf("view %+v", v)
 	}
 	summary := renderSummary(c)
-	if strings.Contains(summary, "gains") || strings.Contains(summary, "Every agent") {
+	if !strings.Contains(summary, "\n  "+want[0]+"\n  "+want[1]+"\n") || strings.Contains(summary, alreadyShared) {
 		t.Errorf("summary:\n%s", summary)
 	}
 	if !strings.Contains(summary, "\n  "+groupLabels[GroupKept]+"      1 hook\n") || len(v.Rows) != 0 {

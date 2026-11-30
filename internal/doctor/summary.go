@@ -210,10 +210,7 @@ func differenceWinners(c *firstRunChoices) []string {
 }
 
 func winnerPhrase(c *firstRunChoices) string {
-	if winners := differenceWinners(c); len(winners) == 1 {
-		return agentName(winners[0]) + "'s version"
-	}
-	return "the chosen version"
+	return usedVersion(c, "the chosen version")
 }
 
 func summaryNotes(c *firstRunChoices) ([]string, map[string]bool) {

@@ -241,7 +241,7 @@ func TestReviewSwitchesTheWinner(t *testing.T) {
 	if len(p.rows) != 1 || p.rows[0].Label != "testing" || p.rows[0].Options[p.rows[0].Chosen] != "Codex" {
 		t.Fatalf("review rows %+v, want testing with codex chosen", p.rows)
 	}
-	if !strings.Contains(p.summaries[1], "Claude Code's version replaces the others") {
+	if !strings.Contains(p.summaries[1], "1 item, the chosen version replaces the others") {
 		t.Errorf("summary after review:\n%s", p.summaries[1])
 	}
 	cfg, found, err := config.Load(env.ConfigFile())

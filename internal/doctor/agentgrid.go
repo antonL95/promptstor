@@ -16,12 +16,12 @@ const (
 )
 
 func leadLine(c *firstRunChoices) string {
-	return fmt.Sprintf(leadFormat, usedVersion(c))
+	return fmt.Sprintf(leadFormat, usedVersion(c, "the version you chose"))
 }
 
-func usedVersion(c *firstRunChoices) string {
+func usedVersion(c *firstRunChoices, afterReview string) string {
 	if slices.ContainsFunc(differences(c), func(ch *choice) bool { return ch.reviewed }) {
-		return "the version you chose"
+		return afterReview
 	}
 	primary := agentName(c.primary) + "'s version"
 	switch winners := differenceWinners(c); len(winners) {
