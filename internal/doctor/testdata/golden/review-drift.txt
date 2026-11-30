@@ -1,0 +1,12 @@
+Drift since the last check:
+  Decide   ~/.claude/CLAUDE.md edited by hand in Claude Code
+  Decide   secrets: new deny, Codex needs your OK
+  Decide   secrets: new deny, Gemini CLI needs your OK
+  Sync     3 files out of date · Claude Code, Codex, Gemini CLI · 1 file blocked by an open decision
+
+Known limits (these stay until your setup changes):
+  · Claude Code  1 item            <laravel-boost-guidelines> block; Boost regenerates it
+  ! Codex        can't use 1 rule  Codex has no scoped rules
+  ! Gemini CLI   can't use 1 rule  Gemini CLI has no scoped rules
+
+1 hand edits are left as they are; nothing is synced until they are resolved.

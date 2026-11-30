@@ -43,7 +43,7 @@ func TestDoctorLeavesAListedExternalFileAlone(t *testing.T) {
 
 	later, _ := run(t, env, &script{answers: []answer{{syncNow, "yes"}}}, doctor.Options{})
 
-	if !strings.Contains(later, string(drift.KindExternal)) || !strings.Contains(later, codexMD(env)) {
+	if !strings.Contains(later, "managed externally: "+shown(env, codexMD(env))) {
 		t.Errorf("later run does not list the external file:\n%s", later)
 	}
 	if got := read(t, codexMD(env)); got != codex {

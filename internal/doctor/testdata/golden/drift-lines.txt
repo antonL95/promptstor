@@ -1,0 +1,19 @@
+Drift since the last check:
+  Decide   commit-style edited by hand in Claude Code
+  Decide   ~/AGENTS.md /mcp/search edited by hand in Codex, Cursor
+  Decide   no-curl-pipe: new deny, Codex needs your OK
+  Decide   Bash(git status): runtime grant in Claude Code
+  Decide   search: PromptStor's copy overrides another version in opencode
+  Decide   commit-style: your copy overrides another version in opencode
+  Sync     1 file out of date · Codex · 1 file blocked by an open decision
+  Fix by hand  Gemini CLI cannot enforce this deny: no-curl-pipe (~/.gemini/policies/deny.toml: symlinked -> ~/dotfiles)
+  Fix by hand  search in opencode: conflict: defined in ~/a.json with different content
+  Fix by hand  ~/.gemini/GEMINI.md: remove it there by hand
+
+Known limits (these stay until your setup changes):
+  ! Antigravity  enforces 1 deny partly  not enforced in the Antigravity App and IDE
+  · Antigravity  2 items                 Antigravity imported plugins may duplicate PromptStor items and hold secrets in plain text
+  ! Codex        can't use 1 MCP server  Codex has no MCP server allow list
+  · Cursor       1 rule                  ~/.cursor/rules.md is a symlink; PromptStor leaves it to whoever manages the link
+  ! Gemini CLI   can't use 1 rule        ~/.gemini/GEMINI.md: hard link: PromptStor would break the link
+  · Project      1 item                  ~/.agents/skills: loaded twice by cursor, opencode

@@ -106,11 +106,13 @@ func counted(n int, label string) string {
 	return fmt.Sprintf("%d %ss", n, label)
 }
 
-func itemLabel(ch *choice) string {
-	if isDeny(ch.cand.it) {
+func itemLabel(ch *choice) string { return itemKindLabel(ch.cand.it) }
+
+func itemKindLabel(it library.Item) string {
+	if isDeny(it) {
 		return "deny"
 	}
-	return kindLabel(ch.cand.it.Kind)
+	return kindLabel(it.Kind)
 }
 
 func isDeny(it library.Item) bool {

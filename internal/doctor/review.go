@@ -50,12 +50,11 @@ func (d *doctor) review() (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	if err := d.render(r); err != nil {
-		return 0, err
-	}
-	d.reportNotes(r)
 	kept, err := policy.LoadKeptCopies(d.e.Env.KeptCopiesPath())
 	if err != nil {
+		return 0, err
+	}
+	if err := d.showDrift(r, kept); err != nil {
 		return 0, err
 	}
 	s := staged{acks: policy.Acks{List: slices.Clone(d.e.Acks.List)}, kept: kept}
@@ -116,6 +115,22 @@ func (d *doctor) review() (int, error) {
 	return 0, nil
 }
 
+func (d *doctor) showDrift(r drift.Report, kept policy.KeptCopies) error {
+	if d.opt.JSON {
+		if err := d.render(r); err != nil {
+			return err
+		}
+		d.reportNotes(r)
+		return nil
+	}
+	source, err := d.driftSource(kept)
+	if err != nil {
+		return err
+	}
+	d.w.printf("%s", renderDrift(driftView(r, source)))
+	return d.w.done()
+}
+
 func (d *doctor) reportNotes(r drift.Report) {
 	plugins := false
 	for _, f := range r.Findings {
@@ -157,15 +172,23 @@ func (d *doctor) resolve(f drift.Finding, s *staged) error {
 	return nil
 }
 
-func (d *doctor) resolveCopy(f drift.Finding, s *staged) error {
+func copyDecision(f drift.Finding) policy.KeptCopy {
+	return policy.KeptCopy{ItemID: f.Item, Copy: f.Copy, Overrides: f.OverridesHash}
+}
+
+func asksAboutCopy(f drift.Finding, kept policy.KeptCopies) bool {
 	adopted := adapter.AdoptedCopy(f.Detail)
 	if f.Copy == "" || f.Kind == drift.KindInfo && !adopted {
+		return false
+	}
+	return !adopted || !kept.Has(copyDecision(f))
+}
+
+func (d *doctor) resolveCopy(f drift.Finding, s *staged) error {
+	if !asksAboutCopy(f, s.kept) {
 		return nil
 	}
-	decision := policy.KeptCopy{ItemID: f.Item, Copy: f.Copy, Overrides: f.OverridesHash}
-	if adopted && s.kept.Has(decision) {
-		return nil
-	}
+	adopted, decision := adapter.AdoptedCopy(f.Detail), copyDecision(f)
 	question, release := fmt.Sprintf(questionRemoveCopy, f.Name, f.Copy, f.Tool), true
 	if adopted {
 		question, release = fmt.Sprintf(questionStopManaging, f.Name, f.Copy, cmp.Or(f.Overrides, otherDefinition)), false
