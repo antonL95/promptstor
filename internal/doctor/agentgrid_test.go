@@ -351,6 +351,26 @@ func TestAgentGridOrdersUnknownKindsByName(t *testing.T) {
 	}
 }
 
+func TestSummaryViewCarriesTheKeptCountsBesideTheGrid(t *testing.T) {
+	v := summaryView(gridChoices())
+
+	if v.Kept != "1 MCP server" {
+		t.Errorf("kept %q", v.Kept)
+	}
+
+	shared := gridChoices()
+	shared.items = shared.items[1:]
+	if got := summaryView(shared).Kept; got != "" {
+		t.Errorf("kept %q with nothing kept", got)
+	}
+
+	alone := gridChoices()
+	alone.primary, alone.tools = adapter.ClaudeCode, []string{adapter.ClaudeCode}
+	if got := summaryView(alone).Kept; got != "" {
+		t.Errorf("kept %q without a grid, where the rows already say it", got)
+	}
+}
+
 func TestPlainSummaryLeadsWithTheFlow(t *testing.T) {
 	c := gridChoices()
 	different := gridChoice(library.KindRule, "Testing", GroupDifferent, c.tools, c.tools)

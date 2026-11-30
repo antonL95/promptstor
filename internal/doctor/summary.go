@@ -151,7 +151,7 @@ func renderSummary(c *firstRunChoices) string {
 	for _, line := range flowLines(v) {
 		fmt.Fprintln(&out, line)
 	}
-	for _, row := range plainRows(c, v) {
+	for _, row := range plainRows(v) {
 		fmt.Fprintf(&out, "  %-*s%s\n", summaryColumn, groupLabels[row.Group], row.Value)
 	}
 	for _, block := range [][]string{v.Notes, v.Also} {
@@ -186,12 +186,11 @@ func flowLines(v SummaryView) []string {
 	return append(lines, "")
 }
 
-func plainRows(c *firstRunChoices, v SummaryView) []SummaryRow {
-	kept := countSummary(c).kept
-	if len(v.Grid.Kinds) == 0 || kept.total() == 0 {
+func plainRows(v SummaryView) []SummaryRow {
+	if v.Kept == "" {
 		return v.Rows
 	}
-	return append([]SummaryRow{{Group: GroupKept, Value: kept.String()}}, v.Rows...)
+	return append([]SummaryRow{{Group: GroupKept, Value: v.Kept}}, v.Rows...)
 }
 
 func orNothing(s string) string {

@@ -95,9 +95,14 @@ func (p *Prompter) renderSummary(v doctor.SummaryView, layout summaryLayout) str
 	if v.Lead != "" {
 		parts = append(parts, lipgloss.Wrap(doctor.Printable(v.Lead), width, ""))
 	}
-	parts = append(parts, gridParts(st, v, width, !layout.borderless)...)
-	if len(v.Rows) > 0 {
-		parts = append(parts, summaryTable(st, v.Rows, width, !layout.borderless))
+	grid, asText := gridParts(st, v, width, !layout.borderless)
+	parts = append(parts, grid...)
+	rows := v.Rows
+	if asText && v.Kept != "" {
+		rows = append([]doctor.SummaryRow{{Group: doctor.GroupKept, Value: v.Kept}}, rows...)
+	}
+	if len(rows) > 0 {
+		parts = append(parts, summaryTable(st, rows, width, !layout.borderless))
 	}
 	notes := logicalNotes(v.Notes)
 	if layout.collapsed {

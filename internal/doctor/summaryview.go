@@ -11,6 +11,7 @@ type SummaryView struct {
 	Lead  string
 	Grid  AgentGrid
 	Gains []string
+	Kept  string
 	Rows  []SummaryRow
 	Notes []string
 	Also  []string
@@ -36,7 +37,10 @@ func summaryView(c *firstRunChoices) SummaryView {
 	case len(v.Grid.Kinds) > 0 && counts.shared.total() > 0:
 		v.Lead, v.Gains = leadLine(c), []string{alreadyShared}
 	}
-	if len(v.Grid.Kinds) == 0 {
+	switch {
+	case len(v.Grid.Kinds) > 0:
+		v.Kept = counts.kept.String()
+	default:
 		if v.Only == "" {
 			row(GroupShared, orNothing(counts.shared.String()))
 		}

@@ -21,20 +21,25 @@ type gridTable struct {
 	rows   [][]string
 }
 
-func gridParts(st styles, v doctor.SummaryView, width int, bordered bool) []string {
+func gridParts(st styles, v doctor.SummaryView, width int, bordered bool) (parts []string, asText bool) {
 	if len(v.Grid.Kinds) == 0 {
-		return nil
+		return nil, false
 	}
-	for _, arranged := range []func(styles, doctor.AgentGrid) gridTable{agentsAcross, kindsAcross} {
-		if drawn := arranged(st, v.Grid).render(st, bordered); lipgloss.Width(drawn) <= width {
-			return []string{drawn, gridLegend(st, v.Grid, width)}
+	borders := []bool{false}
+	if bordered {
+		borders = []bool{true, false}
+	}
+	for _, border := range borders {
+		for _, arranged := range []func(styles, doctor.AgentGrid) gridTable{agentsAcross, kindsAcross} {
+			if drawn := arranged(st, v.Grid).render(st, border); lipgloss.Width(drawn) <= width {
+				return []string{drawn, gridLegend(st, v.Grid, width)}, false
+			}
 		}
 	}
-	lines := make([]string, len(v.Gains))
-	for at, line := range v.Gains {
-		lines[at] = indented(doctor.Printable(line), width)
+	for _, line := range v.Gains {
+		parts = append(parts, indented(doctor.Printable(line), width))
 	}
-	return lines
+	return parts, true
 }
 
 func agentsAcross(st styles, grid doctor.AgentGrid) gridTable {
@@ -44,8 +49,8 @@ func agentsAcross(st styles, grid doctor.AgentGrid) gridTable {
 	}
 	for _, kind := range grid.Kinds {
 		row := []string{kindName(st, kind)}
-		for _, c := range kind.Cells {
-			row = append(row, cellText(st, c, kind.Kept))
+		for at := range grid.Agents {
+			row = append(row, cellText(st, cellAt(kind, at), kind.Kept))
 		}
 		t.rows = append(t.rows, row)
 	}
@@ -60,11 +65,18 @@ func kindsAcross(st styles, grid doctor.AgentGrid) gridTable {
 	for at, agent := range grid.Agents {
 		row := []string{doctor.Printable(agent)}
 		for _, kind := range grid.Kinds {
-			row = append(row, cellText(st, kind.Cells[at], kind.Kept))
+			row = append(row, cellText(st, cellAt(kind, at), kind.Kept))
 		}
 		t.rows = append(t.rows, row)
 	}
 	return t
+}
+
+func cellAt(kind doctor.GridRow, at int) doctor.GridCell {
+	if at < len(kind.Cells) {
+		return kind.Cells[at]
+	}
+	return doctor.GridCell{}
 }
 
 func kindName(st styles, kind doctor.GridRow) string {
@@ -125,7 +137,7 @@ func gridLegend(st styles, grid doctor.AgentGrid, width int) string {
 	}{
 		{"n has today", occurs(false, func(c doctor.GridCell) int { return c.Has + c.Gains + c.Partly + c.Cannot })},
 		{"+n gains", occurs(false, func(c doctor.GridCell) int { return c.Gains })},
-		{"+n part only partly", occurs(false, func(c doctor.GridCell) int { return c.Partly })},
+		{"part only partly", occurs(false, func(c doctor.GridCell) int { return c.Partly })},
 		{"✗n cannot take", occurs(false, func(c doctor.GridCell) int { return c.Cannot })},
 		{"stays not shared", occurs(true, func(c doctor.GridCell) int { return c.Has })},
 	} {

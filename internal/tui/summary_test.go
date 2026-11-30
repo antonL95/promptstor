@@ -29,6 +29,7 @@ func maintainerView() doctor.SummaryView {
 			Kinds: []doctor.GridRow{
 				{Label: "Rules", Cells: []cell{{Has: 16, Gains: 3}, {Has: 3, Gains: 16}, {Gains: 19}, {Gains: 19}, {Has: 2, Gains: 17}}},
 				{Label: "Skills", Cells: []cell{{Has: 14, Gains: 2}, {Gains: 16}, {Has: 2, Gains: 14}, {Gains: 16}, {Gains: 16}}},
+				{Label: "Commands", Cells: []cell{{Has: 3}, {Cannot: 3}, {Gains: 3}, {Gains: 3}, {Gains: 3}}},
 				{Label: "Denies", Cells: []cell{{Has: 1}, {Cannot: 1}, {Partly: 1}, {Gains: 1}, {Partly: 1}}},
 				{Label: "Permissions", Kept: true, Cells: []cell{{Has: 1}, {}, {}, {}, {}}},
 				{Label: "MCP servers", Kept: true, Cells: []cell{{Has: 5}, {Has: 3}, {}, {}, {}}},
@@ -37,10 +38,10 @@ func maintainerView() doctor.SummaryView {
 		},
 		Gains: []string{
 			"Claude Code  gains 3 rules, 2 skills",
-			"Codex        gains 16 rules, 16 skills; cannot take 1 deny",
-			"Gemini CLI   gains 19 rules, 14 skills, 1 deny; takes 1 deny only partly",
-			"opencode     gains 19 rules, 16 skills, 1 deny",
-			"Antigravity  gains 17 rules, 16 skills, 1 deny; takes 1 deny only partly",
+			"Codex        gains 16 rules, 16 skills; cannot take 3 commands, 1 deny",
+			"Gemini CLI   gains 19 rules, 14 skills, 3 commands, 1 deny; takes 1 deny only partly",
+			"opencode     gains 19 rules, 16 skills, 3 commands, 1 deny",
+			"Antigravity  gains 17 rules, 16 skills, 3 commands, 1 deny; takes 1 deny only partly",
 		},
 		Rows: []doctor.SummaryRow{
 			{Group: doctor.GroupDifferent, Value: "2 items, Claude Code's version replaces the others"},
@@ -153,6 +154,37 @@ func TestStyledSummaryShowsTheOnlyAgentSentence(t *testing.T) {
 
 	if !strings.Contains(view, "Title\n  Only Codex was found, so nothing is shared yet.\n  Also.\n\n▌ Apply") {
 		t.Errorf("view:\n%s", view)
+	}
+}
+
+func eightKindView() doctor.SummaryView {
+	v := maintainerView()
+	subagents := doctor.GridRow{Label: "Subagents", Cells: []cell{{Has: 2}, {Gains: 2}, {Gains: 2}, {Gains: 2}, {Gains: 2}}}
+	v.Grid.Kinds = slices.Insert(v.Grid.Kinds, 3, subagents)
+	return v
+}
+
+func TestStyledSummaryWithEveryKindFitsEightyByTwentyFour(t *testing.T) {
+	v := eightKindView()
+	if len(v.Grid.Kinds) != 8 {
+		t.Fatalf("%d kinds, want all eight", len(v.Grid.Kinds))
+	}
+	p, _ := sized(t, 80, 24, nil)
+	at := 0
+
+	s, _ := p.summaryScreen(v, summaryActions, &at)
+
+	if s.header == nil {
+		t.Fatal("the summary is printed to the scrollback with a bare menu")
+	}
+	view := ansi.Strip(summaryFrame(t, p, v, summaryActions))
+	if got := len(lines(view)); got > 23 {
+		t.Errorf("%d rows, want at most 23:\n%s", got, view)
+	}
+	for _, want := range []string{"Claude Code", "Subagents", "Hooks", "stays not shared", "DIFFERS", "Apply", "Cancel"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("view lacks %q:\n%s", want, view)
+		}
 	}
 }
 
