@@ -3,7 +3,6 @@ package doctor
 import (
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/antonL95/promptstor/internal/library"
 )
@@ -88,15 +87,10 @@ func (d *doctor) changeAgents(s *firstRunState) error {
 }
 
 func (d *doctor) changeList(s *firstRunState, title string, items []*choice) error {
-	width := 0
-	for _, ch := range items {
-		width = max(width, min(textColumns(printable(ch.cand.it.Name)), pickLabel))
-	}
 	labels := make([]string, len(items))
 	var ticked []int
 	for at, ch := range items {
-		name := truncate(ch.cand.it.Name, width)
-		labels[at] = fmt.Sprintf("%s%s  %s", name, strings.Repeat(" ", width-textColumns(name)), whereItGoes(ch, s.choices))
+		labels[at] = truncate(ch.cand.it.Name, pickLabel) + DetailSep + whereItGoes(ch, s.choices)
 		if ch.shared() {
 			ticked = append(ticked, at)
 		}

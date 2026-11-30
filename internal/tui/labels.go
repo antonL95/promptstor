@@ -16,7 +16,7 @@ const (
 	uncut     = math.MaxInt32
 )
 
-type option struct{ key, label, detail string }
+type option struct{ key, label, detail, shownDetail string }
 
 func splitQuestion(q string) (title, description string) {
 	first, rest, _ := strings.Cut(q, "\n")
@@ -43,11 +43,14 @@ func parseOptions(raw []string, width int) []option {
 	}
 	used := map[string]bool{}
 	for at, o := range parsed {
-		key := o.label
+		lead := o.label
 		if o.detail != "" {
-			key += strings.Repeat(" ", column-lipgloss.Width(o.label)+detailGap) + o.detail
+			lead += strings.Repeat(" ", column-lipgloss.Width(o.label)+detailGap)
 		}
-		key = shorten(key, width)
+		key := shorten(lead+o.detail, width)
+		if shown, whole := strings.CutPrefix(key, lead); whole {
+			parsed[at].shownDetail = shown
+		}
 		for used[key] {
 			key += " "
 		}

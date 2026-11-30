@@ -28,6 +28,7 @@ type screen struct {
 	options []option
 	columns int
 
+	tally      func() string
 	selectsAll bool
 	staged     *bool
 	reselect   func()
@@ -173,17 +174,20 @@ func (s *screen) decorate(st styles, view string) string {
 		}
 		lines[at] = strings.TrimRight(s.dimDetail(st, line), " ")
 	}
+	if s.tally != nil {
+		lines[0] += "  " + st.gray.Render(s.tally())
+	}
 	return strings.TrimRight(strings.Join(lines, "\n"), "\n ")
 }
 
 func (s *screen) dimDetail(st styles, line string) string {
 	for _, o := range s.options {
-		if o.detail == "" {
+		if o.shownDetail == "" {
 			continue
 		}
 		shown := strings.TrimRight(o.key, " ")
-		if strings.HasSuffix(shown, o.detail) && strings.Contains(line, shown) {
-			return strings.Replace(line, shown, strings.TrimSuffix(shown, o.detail)+st.gray.Render(o.detail), 1)
+		if strings.HasSuffix(shown, o.shownDetail) && strings.Contains(line, shown) {
+			return strings.Replace(line, shown, strings.TrimSuffix(shown, o.shownDetail)+st.gray.Render(o.shownDetail), 1)
 		}
 	}
 	return line

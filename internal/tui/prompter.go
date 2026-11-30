@@ -141,6 +141,7 @@ func (p *Prompter) multiSelectScreen(q string, opts []string, picked *[]int) *sc
 	s := p.screen(listTheme(p.styles), huh.NewDefaultKeyMap(), huh.NewGroup(field))
 	s.options = parsed
 	s.selectsAll = true
+	s.tally = func() string { return fmt.Sprintf("%d of %d", len(*picked), len(parsed)) }
 	s.chips = []chip{{"space", "tick"}, {"a", "all"}, {"/", "filter"}, {"enter", "done"}, {"esc", "cancel"}}
 	return s
 }

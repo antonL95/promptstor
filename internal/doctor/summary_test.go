@@ -67,7 +67,8 @@ func (p *summaryPrompter) MultiSelect(q string, opts []string, defs []int) ([]in
 	}
 	var picked []int
 	for at, opt := range opts {
-		if slices.ContainsFunc(want, func(name string) bool { return strings.HasPrefix(opt, name+" ") || opt == name }) {
+		label, _, _ := strings.Cut(opt, DetailSep)
+		if slices.Contains(want, label) {
 			picked = append(picked, at)
 		}
 	}

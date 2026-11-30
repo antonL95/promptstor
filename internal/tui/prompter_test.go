@@ -729,3 +729,76 @@ func firstFrame(s *screen) string {
 }
 
 func tail(s string) string { return s[max(len(s)-120, 0):] }
+
+func TestSettledLineAfterMultiSelectListsNamesOnly(t *testing.T) {
+	p, out := prompter(t, nil, enter)
+	opts := []string{"Testing\tall agents; Codex keeps its own", "Reviews\tClaude Code only"}
+	if _, err := p.MultiSelect("Rules"+doctor.TickHint, opts, []int{0, 1}); err != nil {
+		t.Fatal(err)
+	}
+	if shown := ansi.Strip(out.String()); !strings.HasSuffix(shown, "✓ Rules  Testing, Reviews\n") {
+		t.Errorf("output ends with %q", tail(shown))
+	}
+}
+
+func TestMultiSelectTitleCountsTheTickedItems(t *testing.T) {
+	p, _ := prompter(t, nil)
+	s := p.multiSelectScreen("Rules"+doctor.TickHint+"\nmore text", []string{"alpha", "beta", "gamma"}, &[]int{0})
+	title := func() string {
+		first, _, _ := strings.Cut(ansi.Strip(s.View().Content), "\n")
+		return first
+	}
+	firstFrame(s)
+	if got := title(); got != "Rules  1 of 3" {
+		t.Errorf("title = %q", got)
+	}
+	steps := []struct {
+		press tea.KeyPressMsg
+		want  string
+	}{
+		{tea.KeyPressMsg{Code: tea.KeySpace, Text: " "}, "Rules  0 of 3"},
+		{tea.KeyPressMsg{Code: 'a', Text: "a"}, "Rules  3 of 3"},
+		{tea.KeyPressMsg{Code: tea.KeySpace, Text: " "}, "Rules  2 of 3"},
+	}
+	for _, step := range steps {
+		s.Update(step.press)
+		if got := title(); got != step.want {
+			t.Errorf("after %s the title is %q, want %q", step.press, got, step.want)
+		}
+	}
+	p.profile = colorprofile.TrueColor
+	if dimmed := p.styles().gray.Render("2 of 3"); !strings.Contains(s.View().Content, dimmed) {
+		t.Errorf("view %q does not dim the count as %q", s.View().Content, dimmed)
+	}
+}
+
+func TestMultiSelectCountStaysWhileAFilterIsApplied(t *testing.T) {
+	p, _ := prompter(t, nil)
+	s := p.multiSelectScreen("Rules", []string{"alpha", "beta"}, &[]int{0, 1})
+	firstFrame(s)
+	for _, press := range []tea.KeyPressMsg{{Code: '/', Text: "/"}, {Code: 'b', Text: "b"}, {Code: tea.KeyEnter}} {
+		s.Update(press)
+	}
+	first, _, _ := strings.Cut(ansi.Strip(s.View().Content), "\n")
+	if !strings.HasPrefix(first, "Rules") || !strings.HasSuffix(first, "  2 of 2") {
+		t.Errorf("title = %q", first)
+	}
+}
+
+func TestOnlyMultiSelectTitlesCount(t *testing.T) {
+	p, _ := prompter(t, nil)
+	view := ansi.Strip(firstFrame(p.selectScreen("Pick one", []string{"a", "b"}, new(int))))
+	if strings.Contains(view, " of 2") {
+		t.Errorf("a select counts ticks:\n%s", view)
+	}
+}
+
+func TestACutRowStillDimsItsDetail(t *testing.T) {
+	p, _ := prompter(t, nil)
+	p.profile = colorprofile.TrueColor
+	detail := "all agents but " + strings.Repeat("Antigravity, ", 8) + "and opencode"
+	view := firstFrame(p.multiSelectScreen("Rules", []string{"short\tx", "Testing\t" + detail}, &[]int{}))
+	if dimmed := p.styles().gray.Render("all agents but"); !strings.Contains(view, strings.TrimSuffix(dimmed, "\x1b[m")) {
+		t.Errorf("a cut detail is not dimmed:\n%q", view)
+	}
+}

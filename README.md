@@ -95,7 +95,7 @@ Here is what PromptStor will do
 
 The lines marked `!` are short notes, for example what an agent cannot use, which copies an agent keeps for itself, and how many files are replaced or rules moved. Rules written directly in a tool's rules file are moved into PromptStor's managed section. Import lines and the files they point to stay as they are. Any other original file that a tool already loads and that is not replaced is never deleted, and that tool keeps loading it. A dry run shows the same summary without the menu.
 
-**Change what is shared** opens one tick list for agents and then one for each kind of item. Space ticks, `a` ticks or clears everything and Enter confirms. **Review the differences** shows the versions of each difference in boxes. Left and right choose which agent's version wins, and Enter moves on.
+**Change what is shared** opens one tick list for agents and then one for each kind of item. Each list shows where an item goes beside its name, and its title counts the ticked items. Space ticks, `a` ticks or clears everything and Enter confirms. **Review the differences** shows the versions of each difference in boxes. Left and right choose which agent's version wins, and Enter moves on.
 
 ```
 Difference 1 of 2  rule General

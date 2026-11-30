@@ -108,3 +108,24 @@ func TestWhereItGoesSkipsLinkedCopies(t *testing.T) {
 		t.Errorf("whereItGoes = %q, want %q", got, want)
 	}
 }
+
+func TestChangeListThroughTheLinePrompterPutsWhereItGoesInParens(t *testing.T) {
+	both := []string{adapter.ClaudeCode, adapter.Codex}
+	long := probeChoice(library.KindRule, "a rule name far longer than the list allows", both)
+	items := []*choice{long, probeChoice(library.KindRule, "short\tname", both)}
+	var out strings.Builder
+	d := summaryDoctor(fiveAgentHome(t), LinePrompter(strings.NewReader("\n"), &out, true, false), Options{})
+	s := &firstRunState{choices: &firstRunChoices{primary: adapter.Codex, tools: both, items: items}}
+
+	if err := d.changeList(s, "Rules", items); err != nil {
+		t.Fatal(err)
+	}
+
+	want := "Rules: Space to tick, Enter when done\n" +
+		"  1) a rule name far longer … (all agents)\n" +
+		"  2) short name (all agents)\n" +
+		"choose, separated by commas [1,2]: "
+	if out.String() != want {
+		t.Errorf("change list:\n%q\nwant:\n%q", out.String(), want)
+	}
+}
