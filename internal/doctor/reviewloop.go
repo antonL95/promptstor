@@ -18,7 +18,10 @@ const (
 	optionSync       = "Sync %s"
 	optionSave       = "Save my choices"
 	optionShow       = "Show what would change"
+	closingHeldOne   = "\n1 hand edit is left as it is; nothing is synced until it is resolved.\n"
 	closingHeld      = "\n%d hand edits are left as they are; nothing is synced until they are resolved.\n"
+	closingWaitOne   = "\n1 hand edit still waits for you; its file was not synced.\n"
+	closingWait      = "\n%d hand edits still wait for you; their files were not synced.\n"
 	closingNothing   = "\nNothing to do.\n"
 	closingFixByHand = "\nNothing PromptStor can do here; fix these by hand.\n"
 	choiceYes        = "yes"
@@ -74,7 +77,16 @@ func (st *reviewState) exitCode() int {
 	return 0
 }
 
-func (st *reviewState) menu(files int) []reviewOption {
+func (st *reviewState) unrecorded(changes []plan.FileChange) bool {
+	return !st.report.Clean() && slices.ContainsFunc(changes, onlyRecords)
+}
+
+func onlyRecords(c plan.FileChange) bool {
+	return c.Blocked == "" && c.Op == plan.OpNoop && len(c.Record)+len(c.Removed)+len(c.Retagged) > 0
+}
+
+func (st *reviewState) menu(changes []plan.FileChange) []reviewOption {
+	files := filesToWrite(changes)
 	var menu []reviewOption
 	open := len(st.undecided())
 	if open > 0 {
@@ -85,7 +97,7 @@ func (st *reviewState) menu(files int) []reviewOption {
 		menu = append(menu, reviewOption{fmt.Sprintf(optionSyncLater, counted(files, "file")), reviewSync})
 	case files > 0:
 		menu = append(menu, reviewOption{fmt.Sprintf(optionSync, counted(files, "file")), reviewSync})
-	case !st.staged.empty() || st.staged.keptChanged:
+	case !st.staged.empty() || st.staged.keptChanged || st.unrecorded(changes):
 		menu = append(menu, reviewOption{optionSave, reviewSave})
 	}
 	if len(menu) == 0 {
@@ -108,7 +120,7 @@ func (d *doctor) reviewLoop(r drift.Report, kept policy.KeptCopies) (int, error)
 		}
 		st.source.changes = planned.Changes
 		view := driftView(st.report, st.source)
-		menu := st.menu(filesToWrite(planned.Changes))
+		menu := st.menu(planned.Changes)
 		if d.opt.DryRun || len(menu) == 0 {
 			return d.closeReview(view, st, len(menu) > 0)
 		}
@@ -122,9 +134,9 @@ func (d *doctor) reviewLoop(r drift.Report, kept policy.KeptCopies) (int, error)
 		case reviewShow:
 			err = d.showPreview(planned)
 		case reviewSync:
-			return st.exitCode(), d.syncStaged(st.staged)
+			return d.finishReview(st, d.syncStaged(st.staged))
 		case reviewSave:
-			return st.exitCode(), d.saveChoices(st.staged)
+			return d.finishReview(st, d.saveChoices(st.staged, st.unrecorded(planned.Changes)))
 		case reviewCancel:
 			return st.exitCode(), nil
 		}
@@ -184,14 +196,31 @@ func (d *doctor) closeReview(view DriftView, st *reviewState, actionable bool) (
 	case actionable:
 		d.w.printf(noteDryRun)
 	case st.heldEdits() > 0:
-		d.w.printf(closingHeld, st.heldEdits())
+		d.printHeld(st.heldEdits(), closingHeldOne, closingHeld)
 	case slices.ContainsFunc(view.Rows, func(row DriftRow) bool { return row.Group == DriftFixByHand }):
 		d.w.printf(closingFixByHand)
-		return 1, nil
 	default:
 		d.w.printf(closingNothing)
 	}
 	return st.exitCode(), nil
+}
+
+func (d *doctor) finishReview(st *reviewState, err error) (int, error) {
+	if err != nil {
+		return 0, err
+	}
+	if held := st.heldEdits(); held > 0 {
+		d.printHeld(held, closingWaitOne, closingWait)
+	}
+	return st.exitCode(), nil
+}
+
+func (d *doctor) printHeld(held int, one, many string) {
+	if held == 1 {
+		d.w.printf("%s", one)
+		return
+	}
+	d.w.printf(many, held)
 }
 
 func (d *doctor) decideOpen(st *reviewState) error {
@@ -237,8 +266,8 @@ func (d *doctor) syncStaged(s staged) error {
 	return d.applyStaged(s)
 }
 
-func (d *doctor) saveChoices(s staged) error {
-	if s.empty() {
+func (d *doctor) saveChoices(s staged, unrecorded bool) error {
+	if s.empty() && !unrecorded {
 		return d.saveKept(s)
 	}
 	return d.syncStaged(s)

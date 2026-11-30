@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/antonL95/promptstor/internal/doctor"
+	"github.com/antonL95/promptstor/internal/manifest"
 	"github.com/antonL95/promptstor/internal/paths"
 	"github.com/antonL95/promptstor/internal/policy"
 	"github.com/antonL95/promptstor/internal/testenv"
@@ -94,6 +95,138 @@ func TestReviewSyncNowDecideLaterLeavesTheEditedFile(t *testing.T) {
 	if label := m.shown[0][1]; !strings.HasPrefix(label, "Sync the ") || !strings.HasSuffix(label, " now, decide later") {
 		t.Errorf("menu %q", m.shown[0])
 	}
+	if !strings.HasSuffix(out, "\n1 hand edit still waits for you; its file was not synced.\n") {
+		t.Errorf("no closing line about the waiting edit:\n%s", out)
+	}
+}
+
+func TestClosingLinesCountSeveralHandEdits(t *testing.T) {
+	cases := map[string]struct {
+		prompter func() doctor.Prompter
+		yes      bool
+		want     string
+	}{
+		"sync now": {
+			prompter: func() doctor.Prompter { return picking(nil, "Sync the ") },
+			want:     "\n2 hand edits still wait for you; their files were not synced.\n",
+		},
+		"yes": {
+			prompter: func() doctor.Prompter { return doctor.LinePrompter(strings.NewReader(""), io.Discard, false, true) },
+			yes:      true,
+			want:     "\n2 hand edits are left as they are; nothing is synced until they are resolved.\n",
+		},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			env := driftedHome(t)
+			write(t, codexMD(env), strings.Replace(read(t, codexMD(env)), "before every commit", "twice", 1))
+
+			out, code := run(t, env, c.prompter(), doctor.Options{Yes: c.yes})
+
+			if code != 1 || !strings.HasSuffix(out, c.want) {
+				t.Errorf("exit %d, want the line %q:\n%s", code, c.want, out)
+			}
+		})
+	}
+}
+
+func fixByHandHome(t *testing.T) paths.Env {
+	t.Helper()
+	env := fixtureHome(t)
+	firstRun(t, env)
+	linkIntoDotfiles(t, env, claudeMD(env), read(t, claudeMD(env)))
+	return env
+}
+
+func TestFixByHandNeverChangesTheExitCode(t *testing.T) {
+	yes := func() doctor.Prompter { return doctor.LinePrompter(strings.NewReader(""), io.Discard, false, true) }
+	picks := func(p ...string) func() doctor.Prompter {
+		return func() doctor.Prompter { return picking(nil, p...) }
+	}
+	cases := map[string]struct {
+		pending  bool
+		prompter func() doctor.Prompter
+		opt      doctor.Options
+		synced   bool
+	}{
+		"only fix by hand":         {prompter: picks()},
+		"only fix by hand dry run": {prompter: picks(), opt: doctor.Options{DryRun: true}},
+		"only fix by hand yes":     {prompter: yes, opt: doctor.Options{Yes: true}},
+		"with sync":                {pending: true, prompter: picks("Sync "), synced: true},
+		"with cancel":              {pending: true, prompter: picks(cancel)},
+		"with dry run":             {pending: true, prompter: picks(), opt: doctor.Options{DryRun: true}},
+		"with yes":                 {pending: true, prompter: yes, opt: doctor.Options{Yes: true}, synced: true},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			env := fixByHandHome(t)
+			if c.pending {
+				write(t, filepath.Join(env.LibraryDir(), "rules", "plain-language.md"), "---\npromptstor:\n  id: ps_0000000000000000000000DR02\n---\nWrite in plain language.\n")
+			}
+
+			out, code := run(t, env, c.prompter(), c.opt)
+
+			if code != 0 {
+				t.Errorf("exit %d, want 0:\n%s", code, out)
+			}
+			if !strings.Contains(out, "Fix by hand") {
+				t.Errorf("setup: nothing to fix by hand:\n%s", out)
+			}
+			if got := strings.Contains(read(t, codexMD(env)), "Write in plain language."); got != c.synced {
+				t.Errorf("synced %v, want %v:\n%s", got, c.synced, out)
+			}
+		})
+	}
+}
+
+func forgottenCodexSection(t *testing.T, env paths.Env) func() bool {
+	t.Helper()
+	recorded := func() bool {
+		m, err := manifest.Load(env.ManifestPath())
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, found := m.Get(codexMD(env), manifest.UnitSection, "")
+		return found
+	}
+	m, err := manifest.Load(env.ManifestPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !recorded() {
+		t.Fatal("setup: the codex section is not recorded")
+	}
+	m.Remove(codexMD(env), manifest.UnitSection, "")
+	if err := m.Save(env.ManifestPath()); err != nil {
+		t.Fatal(err)
+	}
+	return recorded
+}
+
+func TestSaveCoversChangesThatOnlyUpdateTheRecords(t *testing.T) {
+	env := fixByHandHome(t)
+	recorded := forgottenCodexSection(t, env)
+	codex := read(t, codexMD(env))
+	m := picking(nil, saveChoices)
+
+	out, code := run(t, env, m, doctor.Options{})
+
+	if code != 0 || !recorded() || read(t, codexMD(env)) != codex {
+		t.Errorf("exit %d, recorded %v, menus %q:\n%s", code, recorded(), m.shown, out)
+	}
+}
+
+func TestACleanReportOffersNothingForRecordsAlone(t *testing.T) {
+	env := fixtureHome(t)
+	firstRun(t, env)
+	recorded := forgottenCodexSection(t, env)
+	m := picking(nil)
+
+	out, code := run(t, env, m, doctor.Options{})
+
+	if code != 0 || recorded() || len(m.asked) != 0 {
+		t.Errorf("exit %d, recorded %v, asked %q:\n%s", code, recorded(), m.asked, out)
+	}
 }
 
 func TestReviewOnlyFixByHandHasNoMenu(t *testing.T) {
@@ -105,8 +238,8 @@ func TestReviewOnlyFixByHandHasNoMenu(t *testing.T) {
 
 	out, code := run(t, env, m, doctor.Options{})
 
-	if code != 1 || len(m.asked) != 0 {
-		t.Errorf("exit %d, asked %q, want 1 and no question:\n%s", code, m.asked, out)
+	if code != 0 || len(m.asked) != 0 {
+		t.Errorf("exit %d, asked %q, want 0 and no question:\n%s", code, m.asked, out)
 	}
 	if !strings.Contains(out, "Fix by hand") || !strings.HasSuffix(out, "\nNothing PromptStor can do here; fix these by hand.\n") {
 		t.Errorf("output:\n%s", out)
@@ -211,7 +344,7 @@ func TestDecideSkipsAnsweredDecisions(t *testing.T) {
 	if optionStarting(m.shown[0], "Decide the 3 things") != 0 || optionStarting(m.shown[1], "Decide ") >= 0 {
 		t.Errorf("menus %q", m.shown)
 	}
-	for _, row := range []string{"CLAUDE.md edited by hand in Claude Code  (Leave it blocked)\n", "secrets: new deny, Codex needs your OK  (yes)\n"} {
+	for _, row := range []string{"CLAUDE.md edited by hand in Claude Code  chosen: Leave it blocked\n", "secrets: new deny, Codex needs your OK  chosen: yes\n"} {
 		if !strings.Contains(out, row) {
 			t.Errorf("no row %q:\n%s", row, out)
 		}
@@ -279,7 +412,7 @@ func TestReviewWithAnUndecidedEditAndNothingElseSaysItIsLeft(t *testing.T) {
 
 	out, code := run(t, env, m, doctor.Options{})
 
-	if code != 1 || !strings.HasSuffix(out, "\n1 hand edits are left as they are; nothing is synced until they are resolved.\n") {
+	if code != 1 || !strings.HasSuffix(out, "\n1 hand edit is left as it is; nothing is synced until it is resolved.\n") {
 		t.Errorf("exit %d, menus %q:\n%s", code, m.shown, out)
 	}
 	if testenv.TreeHash(t, env.Home) != before {

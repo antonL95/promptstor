@@ -25,7 +25,7 @@ const (
 	rowLeftBehind      = "%s: %s"
 	rowConflict        = "%s in %s: %s"
 	rowFileConflict    = "%s (%s): %s; exclude the item for one of those agents"
-	rowChoiceSuffix    = "  (%s)"
+	rowChoiceSuffix    = "  chosen: %s"
 	rowBlockedByChoice = "%s blocked by an open decision"
 	rowOutOfDate       = "%s out of date"
 )

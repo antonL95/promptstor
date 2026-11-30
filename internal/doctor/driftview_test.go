@@ -453,8 +453,8 @@ func TestKnownLinesWithoutAnyCountLeaveNoGap(t *testing.T) {
 }
 
 func TestDriftRowShowsItsChoice(t *testing.T) {
-	v := DriftView{Lead: leadDrift, Rows: []DriftRow{{Group: DriftDecide, Text: "x", Choice: "yes"}}}
-	if out := renderDrift(v); !strings.Contains(out, "\n  Decide   x  (yes)\n") {
+	v := DriftView{Lead: leadDrift, Rows: []DriftRow{{Group: DriftDecide, Text: "x", Choice: handPull}}}
+	if out := renderDrift(v); !strings.Contains(out, "\n  Decide   x  chosen: Keep the hand edit (pull it into the library)\n") {
 		t.Errorf("plain report:\n%s", out)
 	}
 }

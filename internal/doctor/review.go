@@ -86,7 +86,7 @@ func (d *doctor) reviewInOrder(r drift.Report, kept policy.KeptCopies) (int, err
 		return 0, err
 	}
 	if s.unresolved > 0 {
-		d.w.printf(closingHeld, s.unresolved)
+		d.printHeld(s.unresolved, closingHeldOne, closingHeld)
 		return 1, nil
 	}
 	if r.Clean() && s.empty() {

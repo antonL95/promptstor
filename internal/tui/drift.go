@@ -16,7 +16,7 @@ import (
 const (
 	knownTitle     = "Known limits"
 	knownSubtitle  = "(these stay until your setup changes)"
-	knownCollapsed = "%d known limits, see promptstor status"
+	knownCollapsed = "%d known limits (listed above)"
 	widePill       = 13
 	causeIndent    = 4
 )

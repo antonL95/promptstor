@@ -157,7 +157,7 @@ func TestDriftFitsEightyByTwentyFour(t *testing.T) {
 		shown, hidden []string
 	}{
 		"the help goes":      {view: driftedView(), shown: []string{"19 rules", "╭"}, hidden: []string{"esc cancel"}},
-		"limits collapse":    {view: crowdedDrift(4, 20), shown: []string{"rule 3 edited", "20 known limits, see promptstor status", "╭"}, hidden: []string{"cause 7"}},
+		"limits collapse":    {view: crowdedDrift(4, 20), shown: []string{"rule 3 edited", "! 20 known limits (listed above)", "╭"}, hidden: []string{"cause 7"}},
 		"the border goes":    {view: crowdedDrift(12, 20), shown: []string{"rule 11 edited", "20 known limits"}, hidden: []string{"╭"}},
 		"only the menu left": {view: crowdedDrift(30, 20), hidden: []string{"edited by hand"}},
 	}
