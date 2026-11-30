@@ -195,6 +195,105 @@ When PromptStor cannot write one of these, for example because the settings file
 
 If PromptStor's section is still in the rules file (for example after you moved that file into a dotfiles repository), the side file waits until you remove the section there and run `promptstor sync`.
 
+## Checking for drift
+
+After the first run, `promptstor doctor` compares every agent with the library. Run it whenever you want to know whether they still match.
+
+```sh
+promptstor doctor
+```
+
+When nothing has drifted, the answer is **IN SYNC**. Otherwise it is **DRIFT**, with a row for each thing that happened since the last check.
+
+```
+ PromptStor  5 agents · library 0de2a87 · checked just now
+
+  DRIFT    Since the last check
+╭─────────────────────────────────────────────────────────────────╮
+│  DECIDE    commit-style edited by hand in Claude Code           │
+│  DECIDE    no-curl-pipe: new deny, Codex needs your OK          │
+│   SYNC     3 files out of date · Claude Code, Codex, Gemini CLI │
+│   KNOWN    4 limits                                             │
+╰─────────────────────────────────────────────────────────────────╯
+
+Known limits (these stay until your setup changes)
+  ! Antigravity  can't use 19 rules      Gemini CLI's memory file is a symlink
+  ! Antigravity  enforces 1 deny partly  not enforced in the Antigravity App
+                                         and IDE
+  ! Codex        can't use 3 commands    Codex has no custom commands
+  · opencode     4 MCP servers           managed in
+                                         ~/.config/opencode/opencode.json
+
+▌ Decide the 2 things
+  Sync the 3 files now, decide later
+  Show what would change
+  Cancel
+
+↑↓ move  enter choose  esc cancel
+```
+
+- **DECIDE** is something only you can answer, such as a hand edit or a new deny.
+- **SYNC** counts the files that a sync would write.
+- **FIX BY HAND** is drift that PromptStor cannot repair. The row says what is in the way. When this is all there is, there is no menu.
+- **KNOWN** counts the limits listed below the table. They are what an agent cannot use, or what is managed elsewhere, grouped by cause. They are shown on every run and are not drift by themselves.
+
+Nothing is written until you choose to sync or save. When your answers leave no file to write, the menu offers to save them. Ctrl+C or Esc cancels with exit code 130.
+
+### Decide
+
+**Decide** shows one screen for each open question. A hand edit appears next to the library version.
+
+```
+1 of 2  commit-style was edited by hand
+        in ~/.claude/CLAUDE.md, Claude Code
+╭──────────────────────────────╮ ╭──────────────────────────────╮
+│ library                      │ │ your edit                    │
+│ Write subject in imperative. │ │ Write subject in imperative. │
+│ Keep it under 50 chars.      │ │ Keep it under 72 chars.      │
+╰──────────────────────────────╯ ╰──────────────────────────────╯
+
+▌ Decide later (this file is not synced until then)
+  Keep my edit, every agent gets it
+  Put the library version back
+
+↑↓ move  enter choose  esc cancel
+```
+
+The choices say who gets your edit. Other questions, such as a new deny, are answered with Yes or No. PromptStor then returns to the report, which shows what you chose.
+
+### Sync
+
+Before it writes, PromptStor lists the files and what each one gets.
+
+```
+Ready to sync 3 files · backed up first · undo with one command
+╭─────────────┬─────────────────────────┬────────────────╮
+│ Claude Code │ ~/.claude/CLAUDE.md     │ 1 rule updated │
+│ Codex       │ ~/.codex/AGENTS.md      │ 1 rule updated │
+│ Gemini CLI  │ ~/.gemini/settings.json │ +1 deny        │
+╰─────────────┴─────────────────────────┴────────────────╯
+
+▌ Sync
+  Show the diffs
+  Cancel
+
+↑↓ move  enter choose  esc cancel
+```
+
+**Show the diffs** prints every change and comes back to this menu. **Cancel** goes back to the report and keeps your answers.
+
+After writing, PromptStor says what it did and how to undo it.
+
+```
+✓ Synced 3 files. Every agent matches the library again.
+    UNDO    promptstor restore 20261130T154200Z-1a2b
+  Note: Codex skips changed hooks until you trust them again in /hooks.
+```
+
+The second sentence appears only when a new check finds no drift. **Sync the 3 files now, decide later** writes everything else and leaves a file with an undecided hand edit exactly as it is. The exit code stays 1 while a hand edit is unresolved.
+
+With `--yes` there are no menus and each question gets its default answer. A deny is not acknowledged and a runtime grant is not added. A copy that PromptStor made and that overrides another version is removed. While a hand edit is unresolved, nothing is written. Otherwise PromptStor prints the list of files and syncs them. `--dry-run` shows the report and writes nothing.
+
 ## Day to day
 
 Edit items in `~/.config/promptstor/library/` (see [library format](docs/library-format.md)), then sync. A file you add by hand gets its id on the next sync.
