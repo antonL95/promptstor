@@ -23,9 +23,26 @@ var summaryActions = []string{"Apply", "Change what is shared", "Review the 2 di
 func maintainerView() doctor.SummaryView {
 	return doctor.SummaryView{
 		Title: "Here is what PromptStor will do",
+		Lead:  testLead,
+		Grid: doctor.AgentGrid{
+			Agents: []string{"Claude Code", "Codex", "Gemini CLI", "opencode", "Antigravity"},
+			Kinds: []doctor.GridRow{
+				{Label: "Rules", Cells: []cell{{Has: 16, Gains: 3}, {Has: 3, Gains: 16}, {Gains: 19}, {Gains: 19}, {Has: 2, Gains: 17}}},
+				{Label: "Skills", Cells: []cell{{Has: 14, Gains: 2}, {Gains: 16}, {Has: 2, Gains: 14}, {Gains: 16}, {Gains: 16}}},
+				{Label: "Denies", Cells: []cell{{Has: 1}, {Cannot: 1}, {Partly: 1}, {Gains: 1}, {Partly: 1}}},
+				{Label: "Permissions", Kept: true, Cells: []cell{{Has: 1}, {}, {}, {}, {}}},
+				{Label: "MCP servers", Kept: true, Cells: []cell{{Has: 5}, {Has: 3}, {}, {}, {}}},
+				{Label: "Hooks", Kept: true, Cells: []cell{{Has: 3}, {}, {}, {}, {}}},
+			},
+		},
+		Gains: []string{
+			"Claude Code  gains 3 rules, 2 skills",
+			"Codex        gains 16 rules, 16 skills; cannot take 1 deny",
+			"Gemini CLI   gains 19 rules, 14 skills, 1 deny; takes 1 deny only partly",
+			"opencode     gains 19 rules, 16 skills, 1 deny",
+			"Antigravity  gains 17 rules, 16 skills, 1 deny; takes 1 deny only partly",
+		},
 		Rows: []doctor.SummaryRow{
-			{Group: doctor.GroupShared, Value: "19 rules, 16 skills, 1 deny"},
-			{Group: doctor.GroupKept, Value: "1 permission, 8 MCP servers, 3 hooks"},
 			{Group: doctor.GroupDifferent, Value: "2 items, Claude Code's version replaces the others"},
 			{Group: doctor.GroupLeftAlone, Value: "97 items in files managed elsewhere (symlinks)"},
 		},
@@ -83,13 +100,13 @@ func fitsWidth(t *testing.T, view string, width int) {
 func TestStyledSummaryGolden(t *testing.T) {
 	for _, width := range []int{80, 120} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
-			p, _ := sized(t, width, 24, map[string]string{"NO_COLOR": "1"})
+			p, _ := sized(t, width, 40, map[string]string{"NO_COLOR": "1"})
 			view := ansi.Strip(summaryFrame(t, p, maintainerView(), summaryActions))
 
 			testenv.Golden(t, filepath.Join("testdata", "golden", fmt.Sprintf("summary-%d.txt", width)), []byte(view+"\n"))
 		})
 		t.Run(fmt.Sprintf("%d ansi", width), func(t *testing.T) {
-			p, _ := sized(t, width, 24, map[string]string{"COLORFGBG": "15;0"})
+			p, _ := sized(t, width, 40, map[string]string{"COLORFGBG": "15;0"})
 			p.profile = colorprofile.TrueColor
 			view := summaryFrame(t, p, maintainerView(), summaryActions)
 
@@ -99,9 +116,13 @@ func TestStyledSummaryGolden(t *testing.T) {
 }
 
 func TestStyledSummaryColoursWhatMatters(t *testing.T) {
-	p, _ := sized(t, 80, 24, map[string]string{"COLORFGBG": "15;0"})
+	p, _ := sized(t, 80, 40, map[string]string{"COLORFGBG": "15;0"})
 	p.profile = colorprofile.TrueColor
-	view := summaryFrame(t, p, maintainerView(), summaryActions)
+	v := maintainerView()
+	v.Rows = append(v.Rows,
+		doctor.SummaryRow{Group: doctor.GroupShared, Value: "19 rules"},
+		doctor.SummaryRow{Group: doctor.GroupKept, Value: "8 MCP servers"})
+	view := summaryFrame(t, p, v, summaryActions)
 	st := p.styles()
 	plain := lipgloss.NewStyle()
 	for what, want := range map[string]string{
@@ -148,10 +169,10 @@ func TestStyledSummaryFits80x24(t *testing.T) {
 		shown  []string
 		hidden []string
 	}{
-		{"everything", 24, []string{helped, everyNote, bordered}, []string{oneNote}},
-		{"the help line goes first", 22, []string{everyNote, bordered}, []string{helped, oneNote}},
-		{"then the notes collapse", 18, []string{oneNote, bordered}, []string{helped, everyNote}},
-		{"then the border goes", 15, []string{oneNote}, []string{helped, everyNote, bordered}},
+		{"everything", 35, []string{helped, everyNote, bordered}, []string{oneNote}},
+		{"the help line goes first", 33, []string{everyNote, bordered}, []string{helped, oneNote}},
+		{"then the notes collapse", 28, []string{oneNote, bordered}, []string{helped, everyNote}},
+		{"then the border goes", 24, []string{oneNote}, []string{helped, everyNote, bordered}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -162,7 +183,7 @@ func TestStyledSummaryFits80x24(t *testing.T) {
 			if got := len(lines(view)); got > c.rows-1 {
 				t.Errorf("%d rows, want at most %d:\n%s", got, c.rows-1, view)
 			}
-			for _, want := range append(slices.Clone(c.shown), "Apply", "Cancel", "SHARED", "Undo with one command.") {
+			for _, want := range append(slices.Clone(c.shown), "Apply", "Cancel", "Claude Code", "16 +3", "stays not shared", "DIFFERS", "Undo with one command.") {
 				if !strings.Contains(view, want) {
 					t.Errorf("view lacks %q:\n%s", want, view)
 				}
@@ -176,8 +197,16 @@ func TestStyledSummaryFits80x24(t *testing.T) {
 	}
 }
 
+func TestStyledSummaryAtEightyByTwentyFourGolden(t *testing.T) {
+	p, _ := sized(t, 80, 24, map[string]string{"NO_COLOR": "1"})
+
+	view := ansi.Strip(summaryFrame(t, p, maintainerView(), summaryActions))
+
+	testenv.Golden(t, filepath.Join("testdata", "golden", "summary-80x24.txt"), []byte(view+"\n"))
+}
+
 func TestCollapsedNotesStayInTheScrollback(t *testing.T) {
-	p, out := sized(t, 80, 18, map[string]string{"NO_COLOR": "1"}, enter)
+	p, out := sized(t, 80, 24, map[string]string{"NO_COLOR": "1"}, enter)
 
 	if _, err := p.Summary(maintainerView(), summaryActions, 0); err != nil {
 		t.Fatal(err)
@@ -192,7 +221,7 @@ func TestCollapsedNotesStayInTheScrollback(t *testing.T) {
 }
 
 func TestNotesThatCannotCollapseAreNotRepeated(t *testing.T) {
-	p, _ := sized(t, 80, 14, nil)
+	p, _ := sized(t, 80, 24, nil)
 	v := maintainerView()
 	v.Notes = []string{"Codex: cannot use 1 command."}
 	at := 0
@@ -212,7 +241,7 @@ func TestSummaryTooTallForTheTerminalIsPrinted(t *testing.T) {
 	}
 
 	shown := ansi.Strip(out.String())
-	for _, want := range []string{"SHARED", "! Antigravity: enforces", "Undo with one command.", "▌ Apply"} {
+	for _, want := range []string{"│ Rules", "DIFFERS", "! Antigravity: enforces", "Undo with one command.", "▌ Apply"} {
 		if !strings.Contains(shown, want) {
 			t.Errorf("output lacks %q:\n%s", want, shown)
 		}

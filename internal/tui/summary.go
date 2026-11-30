@@ -92,6 +92,10 @@ func (p *Prompter) renderSummary(v doctor.SummaryView, layout summaryLayout) str
 	if v.Only != "" {
 		parts = append(parts, indented(doctor.Printable(v.Only), width))
 	}
+	if v.Lead != "" {
+		parts = append(parts, lipgloss.Wrap(doctor.Printable(v.Lead), width, ""))
+	}
+	parts = append(parts, gridParts(st, v, width, !layout.borderless)...)
 	if len(v.Rows) > 0 {
 		parts = append(parts, summaryTable(st, v.Rows, width, !layout.borderless))
 	}
