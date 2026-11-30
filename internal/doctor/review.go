@@ -7,6 +7,7 @@ import (
 
 	"github.com/antonL95/promptstor/internal/adapter"
 	"github.com/antonL95/promptstor/internal/drift"
+	"github.com/antonL95/promptstor/internal/engine"
 	"github.com/antonL95/promptstor/internal/library"
 	"github.com/antonL95/promptstor/internal/plan"
 	"github.com/antonL95/promptstor/internal/policy"
@@ -59,67 +60,98 @@ func (d *doctor) review() (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	if d.opt.Yes || d.opt.JSON {
+		return d.reviewInOrder(r, kept)
+	}
+	return d.reviewLoop(r, kept)
+}
+
+func newStaged(acks []policy.Ack, kept policy.KeptCopies) staged {
+	return staged{acks: policy.Acks{List: slices.Clone(acks)}, kept: kept}
+}
+
+func (d *doctor) reviewInOrder(r drift.Report, kept policy.KeptCopies) (int, error) {
 	if !d.opt.JSON {
 		if err := d.showDrift(r, kept); err != nil {
 			return 0, err
 		}
 	}
-	s := staged{acks: policy.Acks{List: slices.Clone(d.e.Acks.List)}, kept: kept}
+	s := newStaged(d.e.Acks.List, kept)
 	for _, f := range r.Findings {
 		if err := d.resolve(f, &s); err != nil {
 			return 0, err
 		}
 	}
-	if s.keptChanged && !d.opt.DryRun {
-		if err := s.kept.Save(d.e.Env.KeptCopiesPath()); err != nil {
-			return 0, err
-		}
+	if err := d.saveKept(s); err != nil {
+		return 0, err
 	}
 	if s.unresolved > 0 {
-		d.w.printf("\n%d hand edits are left as they are; nothing is synced until they are resolved.\n", s.unresolved)
+		d.w.printf(closingHeld, s.unresolved)
 		return 1, nil
 	}
 	if r.Clean() && s.empty() {
-		d.w.printf("\nNothing to do.\n")
+		d.w.printf(closingNothing)
 		return 0, nil
 	}
 	if d.opt.DryRun {
-		d.w.printf("\ndry run: nothing was written\n")
+		d.w.printf(noteDryRun)
 		return 0, nil
 	}
 	ok, err := d.p.Confirm(questionSync, d.opt.Yes)
 	if err != nil || !ok {
 		return 0, err
 	}
-	if err := d.commit(s); err != nil {
-		return 0, err
+	return 0, d.applyStaged(s)
+}
+
+func (d *doctor) saveKept(s staged) error {
+	if !s.keptChanged || d.opt.DryRun {
+		return nil
 	}
+	return s.kept.Save(d.e.Env.KeptCopiesPath())
+}
+
+func (d *doctor) engineWith(s staged) engine.Engine {
 	e := d.e
 	e.Acks = s.acks
 	e.Release = s.release
 	e.Overwrite = s.overwrite
 	e.ReleaseUnits = s.releaseUnits
+	return e
+}
+
+func (d *doctor) applyStaged(s staged) error {
+	if err := d.commit(s); err != nil {
+		return err
+	}
+	e := d.engineWith(s)
 	p, err := e.Plan(d.opt.Project, plan.Options{})
 	if err != nil {
-		return 0, err
+		return err
 	}
-	if d.w.err == nil {
-		if _, err := preview.Plan(d.w.w, p, preview.Options{Diffs: true}); err != nil {
-			return 0, err
-		}
+	if err := d.showPreview(p); err != nil {
+		return err
 	}
 	for _, note := range ReplacedOriginals(e, p) {
 		d.w.printf("%s\n", note)
 	}
 	synced, err := d.sync(e)
 	if err != nil {
-		return 0, err
+		return err
 	}
 	d.printNotes(synced)
 	if changedCodexHooks(synced) {
 		d.w.printf("Note: %s.\n", NoteCodexHooks)
 	}
-	return 0, nil
+	return nil
+}
+
+func (d *doctor) showPreview(p engine.Plan) error {
+	if d.w.err != nil {
+		return nil
+	}
+	_, err := preview.Plan(d.w.w, p, preview.Options{Diffs: true})
+	return err
 }
 
 func (d *doctor) showJSONDrift(r drift.Report) error {

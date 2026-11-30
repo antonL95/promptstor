@@ -24,6 +24,8 @@ type presenting struct {
 	intro   []string
 	runs    []progressRun
 	cancels string
+	drifts  []doctor.DriftView
+	menus   [][]string
 }
 
 func present(t *testing.T) *presenting {
@@ -66,6 +68,13 @@ func (p *presenting) Review([]doctor.DiffView) ([]int, error) {
 }
 
 func (p *presenting) Result(doctor.ResultView) { p.calls = append(p.calls, "result") }
+
+func (p *presenting) Drift(v doctor.DriftView, actions []string, _ int) (int, error) {
+	p.calls = append(p.calls, "drift")
+	p.drifts = append(p.drifts, v)
+	p.menus = append(p.menus, slices.Clone(actions))
+	return max(slices.Index(actions, "Cancel"), 0), nil
+}
 
 func TestFirstRunUsesPresenterSpinners(t *testing.T) {
 	env := fixtureHome(t)
@@ -138,5 +147,25 @@ func TestCancellingASpinnerWritesNothing(t *testing.T) {
 				t.Errorf("printed after the cancel:\n%s", p.out.String())
 			}
 		})
+	}
+}
+
+func TestReviewDrawsTheReportWithThePresenter(t *testing.T) {
+	env := driftedHome(t)
+	p := present(t)
+
+	code, err := doctor.Run(newEngine(t, env), p, p.out, doctor.Options{})
+
+	if err != nil || code != 1 {
+		t.Fatalf("exit %d, %v\n%s", code, err, p.out.String())
+	}
+	if want := []string{"drift"}; !slices.Equal(p.calls, want) {
+		t.Errorf("calls %q, want %q", p.calls, want)
+	}
+	if len(p.menus) != 1 || len(p.menus[0]) != 4 || p.menus[0][0] != "Decide the 3 things" || len(p.asked) != 0 {
+		t.Errorf("menus %q, asked %q", p.menus, p.asked)
+	}
+	if p.out.Len() != 0 {
+		t.Errorf("printed beside the presenter:\n%s", p.out.String())
 	}
 }

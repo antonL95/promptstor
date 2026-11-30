@@ -32,6 +32,8 @@ func (p *resultCapture) Review([]DiffView) ([]int, error) { return nil, errAsked
 
 func (p *resultCapture) Result(v ResultView) { p.results = append(p.results, v) }
 
+func (p *resultCapture) Drift(DriftView, []string, int) (int, error) { return 0, errAsked }
+
 func maintainerHome(t *testing.T) paths.Env {
 	t.Helper()
 	env := fiveAgentHome(t)

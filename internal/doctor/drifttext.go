@@ -32,7 +32,11 @@ func renderDrift(v DriftView) string {
 	fmt.Fprintln(&out, head)
 	for _, row := range v.Rows {
 		if prefix, shown := driftRowPrefixes[row.Group]; shown {
-			fmt.Fprintf(&out, "%s%s\n", prefix, row.Text)
+			choice := ""
+			if row.Choice != "" {
+				choice = fmt.Sprintf(rowChoiceSuffix, row.Choice)
+			}
+			fmt.Fprintf(&out, "%s%s%s\n", prefix, row.Text, choice)
 		}
 	}
 	if len(v.Known) == 0 {
@@ -42,22 +46,26 @@ func renderDrift(v DriftView) string {
 	agents, phrases := 0, 0
 	for _, line := range v.Known {
 		agents = max(agents, textColumns(line.Agent))
-		phrases = max(phrases, textColumns(knownPhrase(line)))
+		phrases = max(phrases, textColumns(KnownPhrase(line)))
 	}
 	for _, line := range v.Known {
-		fmt.Fprintf(&out, "  %s %-*s  %-*s  %s\n", knownSign(line.Mark), agents, line.Agent, phrases, knownPhrase(line), line.Cause)
+		fmt.Fprintf(&out, "  %s %-*s  ", KnownSign(line.Mark), agents, line.Agent)
+		if phrases > 0 {
+			fmt.Fprintf(&out, "%-*s  ", phrases, KnownPhrase(line))
+		}
+		fmt.Fprintf(&out, "%s\n", line.Cause)
 	}
 	return out.String()
 }
 
-func knownSign(mark KnownMark) string {
+func KnownSign(mark KnownMark) string {
 	if mark == KnownCannot || mark == KnownPartly {
 		return "!"
 	}
 	return "·"
 }
 
-func knownPhrase(line KnownLine) string {
+func KnownPhrase(line KnownLine) string {
 	switch line.Mark {
 	case KnownCannot:
 		return "can't use " + line.What

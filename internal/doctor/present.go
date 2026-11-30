@@ -17,6 +17,7 @@ type Presenter interface {
 	Summary(v SummaryView, actions []string, def int) (int, error)
 	Review(diffs []DiffView) ([]int, error)
 	Result(v ResultView)
+	Drift(v DriftView, actions []string, def int) (int, error)
 }
 
 func (d *doctor) presenter() (Presenter, bool) {

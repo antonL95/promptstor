@@ -9,4 +9,4 @@ Known limits (these stay until your setup changes):
   ! Codex        can't use 1 rule  Codex has no scoped rules
   ! Gemini CLI   can't use 1 rule  Gemini CLI has no scoped rules
 
-1 hand edits are left as they are; nothing is synced until they are resolved.
+dry run: nothing was written

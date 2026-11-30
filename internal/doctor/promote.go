@@ -47,6 +47,7 @@ func (d *doctor) promote(grants []drift.Finding) ([]stagedItem, error) {
 			return nil, err
 		}
 		it := grantItem(merged.Items, tool, g.layer)
+		it.Layer = g.layer
 		native, _ := it.Native[tool].(map[string]any)
 		native = maps.Clone(native)
 		if native == nil {

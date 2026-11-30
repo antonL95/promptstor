@@ -65,6 +65,7 @@ type driftSource struct {
 	items   map[library.ID]library.Item
 	kept    policy.KeptCopies
 	changes []plan.FileChange
+	choices map[drift.Finding]string
 }
 
 func (d *doctor) driftSource(kept policy.KeptCopies) (driftSource, error) {
@@ -97,7 +98,7 @@ func (d *doctor) driftSource(kept policy.KeptCopies) (driftSource, error) {
 func driftView(r drift.Report, s driftSource) DriftView {
 	v := DriftView{
 		Header: fmt.Sprintf(headerFormat, counted(s.agents, "agent"), s.library[:min(shortHashLength, len(s.library))]),
-		InSync: r.Clean(),
+		InSync: r.Clean() && (len(s.choices) == 0 || filesToWrite(s.changes) == 0),
 		Lead:   leadDrift,
 	}
 	if v.InSync {
@@ -116,11 +117,11 @@ func driftView(r drift.Report, s driftSource) DriftView {
 			known = append(known, f)
 		}
 	}
-	if v.InSync && len(decide) > 0 {
-		v.Lead = fmt.Sprintf(leadToDecide, counted(len(decide), "thing"))
+	if undecided := len(decide) - len(s.choices); v.InSync && undecided > 0 {
+		v.Lead = fmt.Sprintf(leadToDecide, counted(undecided, "thing"))
 	}
 	for _, f := range decide {
-		v.Rows = append(v.Rows, DriftRow{Group: DriftDecide, Text: s.shown(s.decisionText(f))})
+		v.Rows = append(v.Rows, DriftRow{Group: DriftDecide, Text: s.shown(s.decisionText(f)), Choice: s.choices[f]})
 	}
 	if text := s.syncText(outOfDate); text != "" {
 		v.Rows = append(v.Rows, DriftRow{Group: DriftSync, Text: s.shown(text)})

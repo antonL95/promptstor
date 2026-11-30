@@ -53,11 +53,15 @@ func stylesFor(dark bool) styles {
 }
 
 func pill(text string, bg color.Color) string {
+	return pillOf(text, bg, pillColumns)
+}
+
+func pillOf(text string, bg color.Color, columns int) string {
 	return lipgloss.NewStyle().
 		Background(bg).
 		Foreground(inkOn(bg)).
 		Bold(true).
-		Width(pillColumns).
+		Width(columns).
 		Align(lipgloss.Center).
 		Render(text)
 }

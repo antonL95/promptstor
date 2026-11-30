@@ -34,6 +34,10 @@ const (
 	promoteGrant  = "Promote runtime grant"
 	acknowledge   = "Acknowledge"
 	choosePrimary = "use most"
+	whatNow       = "What now?"
+	cancel        = "Cancel"
+	showChanges   = "Show what would change"
+	saveChoices   = "Save my choices"
 )
 
 type answer struct{ question, reply string }
@@ -55,6 +59,9 @@ func (s *script) reply(q string) (string, bool) {
 
 func (s *script) Select(q string, opts []string, def int) (int, error) {
 	reply, found := s.reply(q)
+	if !found && q == whatNow {
+		return s.driftMenu(opts), nil
+	}
 	if !found {
 		return def, nil
 	}
@@ -62,6 +69,25 @@ func (s *script) Select(q string, opts []string, def int) (int, error) {
 		return at, nil
 	}
 	return 0, fmt.Errorf("question %q has no option %q in %v", q, reply, opts)
+}
+
+func (s *script) driftMenu(opts []string) int {
+	if at := optionStarting(opts, "Decide "); at >= 0 {
+		return at
+	}
+	if slices.ContainsFunc(s.answers, func(a answer) bool { return a == answer{syncNow, "yes"} }) {
+		if at := optionStarting(opts, "Sync "); at >= 0 {
+			return at
+		}
+		if at := slices.Index(opts, saveChoices); at >= 0 {
+			return at
+		}
+	}
+	return slices.Index(opts, cancel)
+}
+
+func optionStarting(opts []string, prefix string) int {
+	return slices.IndexFunc(opts, func(opt string) bool { return strings.HasPrefix(opt, prefix) })
 }
 
 func (s *script) MultiSelect(q string, opts []string, defs []int) ([]int, error) {

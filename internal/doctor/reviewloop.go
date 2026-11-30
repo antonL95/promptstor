@@ -1,0 +1,245 @@
+package doctor
+
+import (
+	"fmt"
+	"slices"
+
+	"github.com/antonL95/promptstor/internal/drift"
+	"github.com/antonL95/promptstor/internal/engine"
+	"github.com/antonL95/promptstor/internal/library"
+	"github.com/antonL95/promptstor/internal/plan"
+	"github.com/antonL95/promptstor/internal/policy"
+)
+
+const (
+	questionNext     = "What now?"
+	optionDecide     = "Decide the %s"
+	optionSyncLater  = "Sync the %s now, decide later"
+	optionSync       = "Sync %s"
+	optionSave       = "Save my choices"
+	optionShow       = "Show what would change"
+	closingHeld      = "\n%d hand edits are left as they are; nothing is synced until they are resolved.\n"
+	closingNothing   = "\nNothing to do.\n"
+	closingFixByHand = "\nNothing PromptStor can do here; fix these by hand.\n"
+	choiceYes        = "yes"
+	choiceNo         = "no"
+)
+
+type reviewAction int
+
+const (
+	reviewDecide reviewAction = iota
+	reviewSync
+	reviewSave
+	reviewShow
+	reviewCancel
+)
+
+type reviewOption struct {
+	label  string
+	action reviewAction
+}
+
+type reviewState struct {
+	report  drift.Report
+	source  driftSource
+	staged  staged
+	choices map[drift.Finding]string
+}
+
+func (st *reviewState) undecided() []drift.Finding {
+	var open []drift.Finding
+	for _, f := range st.report.Findings {
+		if _, answered := st.choices[f]; !answered && asksDecision(f, st.source.kept) {
+			open = append(open, f)
+		}
+	}
+	return open
+}
+
+func (st *reviewState) heldEdits() int {
+	held := st.staged.unresolved
+	for _, f := range st.undecided() {
+		if f.Kind == drift.KindHandEdit {
+			held++
+		}
+	}
+	return held
+}
+
+func (st *reviewState) exitCode() int {
+	if st.heldEdits() > 0 {
+		return 1
+	}
+	return 0
+}
+
+func (st *reviewState) menu(files int) []reviewOption {
+	var menu []reviewOption
+	open := len(st.undecided())
+	if open > 0 {
+		menu = append(menu, reviewOption{fmt.Sprintf(optionDecide, counted(open, "thing")), reviewDecide})
+	}
+	switch {
+	case files > 0 && open > 0:
+		menu = append(menu, reviewOption{fmt.Sprintf(optionSyncLater, counted(files, "file")), reviewSync})
+	case files > 0:
+		menu = append(menu, reviewOption{fmt.Sprintf(optionSync, counted(files, "file")), reviewSync})
+	case !st.staged.empty() || st.staged.keptChanged:
+		menu = append(menu, reviewOption{optionSave, reviewSave})
+	}
+	if len(menu) == 0 {
+		return nil
+	}
+	return append(menu, reviewOption{optionShow, reviewShow}, reviewOption{optionCancel, reviewCancel})
+}
+
+func (d *doctor) reviewLoop(r drift.Report, kept policy.KeptCopies) (int, error) {
+	source, err := d.driftSource(kept)
+	if err != nil {
+		return 0, err
+	}
+	st := &reviewState{report: r, source: source, staged: newStaged(d.e.Acks.List, kept), choices: map[drift.Finding]string{}}
+	st.source.choices = st.choices
+	for {
+		planned, err := d.stagedPlan(st.staged)
+		if err != nil {
+			return 0, err
+		}
+		st.source.changes = planned.Changes
+		view := driftView(st.report, st.source)
+		menu := st.menu(filesToWrite(planned.Changes))
+		if d.opt.DryRun || len(menu) == 0 {
+			return d.closeReview(view, st, len(menu) > 0)
+		}
+		at, err := d.askDrift(view, menu)
+		if err != nil {
+			return 0, err
+		}
+		switch menu[at].action {
+		case reviewDecide:
+			err = d.decideOpen(st)
+		case reviewShow:
+			err = d.showPreview(planned)
+		case reviewSync:
+			return st.exitCode(), d.syncStaged(st.staged)
+		case reviewSave:
+			return st.exitCode(), d.saveChoices(st.staged)
+		case reviewCancel:
+			return st.exitCode(), nil
+		}
+		if err != nil {
+			return 0, err
+		}
+	}
+}
+
+func (d *doctor) stagedPlan(s staged) (engine.Plan, error) {
+	promoted, err := d.promote(s.grants)
+	if err != nil {
+		return engine.Plan{}, err
+	}
+	e := d.engineWith(s)
+	e.Builtins = append(slices.Clone(e.Builtins), itemsOf(slices.Concat(s.items, promoted))...)
+	return e.Plan(d.opt.Project, plan.Options{})
+}
+
+func itemsOf(staged []stagedItem) []library.Item {
+	items := make([]library.Item, len(staged))
+	for at, si := range staged {
+		items[at] = si.it
+	}
+	return items
+}
+
+func (d *doctor) askDrift(view DriftView, menu []reviewOption) (int, error) {
+	if p, ok := d.p.(inputDiscarder); ok {
+		if err := p.DiscardInput(); err != nil {
+			return 0, err
+		}
+	}
+	labels := make([]string, len(menu))
+	for at, option := range menu {
+		labels[at] = option.label
+	}
+	if p, found := d.presenter(); found {
+		return p.Drift(view, labels, 0)
+	}
+	d.w.printf("%s\n", renderDrift(view))
+	if err := d.w.done(); err != nil {
+		return 0, err
+	}
+	return d.p.Select(questionNext, labels, 0)
+}
+
+func (d *doctor) closeReview(view DriftView, st *reviewState, actionable bool) (int, error) {
+	if p, found := d.presenter(); found {
+		if _, err := p.Drift(view, nil, 0); err != nil {
+			return 0, err
+		}
+	} else {
+		d.w.printf("%s", renderDrift(view))
+	}
+	switch {
+	case actionable:
+		d.w.printf(noteDryRun)
+	case st.heldEdits() > 0:
+		d.w.printf(closingHeld, st.heldEdits())
+	case slices.ContainsFunc(view.Rows, func(row DriftRow) bool { return row.Group == DriftFixByHand }):
+		d.w.printf(closingFixByHand)
+		return 1, nil
+	default:
+		d.w.printf(closingNothing)
+	}
+	return st.exitCode(), nil
+}
+
+func (d *doctor) decideOpen(st *reviewState) error {
+	for _, f := range st.undecided() {
+		before := st.staged
+		before.acks.List = slices.Clone(before.acks.List)
+		if err := d.resolve(f, &st.staged); err != nil {
+			return err
+		}
+		st.choices[f] = choiceMade(f, before, st.staged)
+	}
+	return nil
+}
+
+func choiceMade(f drift.Finding, before, after staged) string {
+	if f.Kind == drift.KindHandEdit {
+		return handEditChoice(f, before, after)
+	}
+	if len(after.grants) > len(before.grants) || len(after.release) > len(before.release) || !slices.Equal(after.acks.List, before.acks.List) {
+		return choiceYes
+	}
+	return choiceNo
+}
+
+func handEditChoice(f drift.Finding, before, after staged) string {
+	switch {
+	case after.unresolved > before.unresolved:
+		return handLeave
+	case len(after.releaseUnits) > len(before.releaseUnits):
+		return handRelease
+	case len(after.items) > len(before.items) || len(after.overwrite) == len(before.overwrite):
+		return handPull
+	case f.Removal:
+		return handRemove
+	}
+	return handOverwrite
+}
+
+func (d *doctor) syncStaged(s staged) error {
+	if err := d.saveKept(s); err != nil {
+		return err
+	}
+	return d.applyStaged(s)
+}
+
+func (d *doctor) saveChoices(s staged) error {
+	if s.empty() {
+		return d.saveKept(s)
+	}
+	return d.syncStaged(s)
+}

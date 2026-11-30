@@ -165,7 +165,7 @@ func TestDoctorRemembersANoToStopManaging(t *testing.T) {
 	env, linked, jsonc := adoptedCopyBesideDotfiles(t)
 	question := stopManaging + " tracker in " + jsonc
 
-	first := &script{answers: []answer{{stopManaging, "no"}}}
+	first := &script{answers: []answer{{stopManaging, "no"}, {syncNow, "yes"}}}
 	run(t, env, first, doctor.Options{})
 	if !first.wasAsked(question) {
 		t.Fatalf("questions %v", first.asked)

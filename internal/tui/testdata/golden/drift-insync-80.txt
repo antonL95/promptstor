@@ -1,0 +1,11 @@
+ PromptStor  5 agents · library 0de2a87 · checked just now
+
+ IN SYNC   Every agent matches the library.
+
+Known limits (these stay until your setup changes)
+  ! Antigravity  can't use 19 rules      Gemini CLI's memory file is a symlink
+  ! Antigravity  enforces 1 deny partly  not enforced in the Antigravity App
+                                         and IDE
+  ! Codex        can't use 3 commands    Codex has no custom commands
+  · opencode     4 MCP servers           managed in
+                                         ~/.config/opencode/opencode.json

@@ -56,7 +56,7 @@ func (p *Prompter) summaryScreen(v doctor.SummaryView, actions []string, at *int
 	s.options = parsed
 	s.reselect = func() { field.Value(at) }
 	s.chips = []chip{{"↑↓", "move"}, {"enter", "choose"}, {"esc", "cancel"}}
-	layout, fits := p.fittingLayout(v, len(actions))
+	layout, fits := p.fittingLayout(func(layout summaryLayout) string { return p.renderSummary(v, layout) }, len(actions))
 	if !fits {
 		return s, p.renderSummary(v, summaryLayout{})
 	}
@@ -69,10 +69,10 @@ func (p *Prompter) summaryScreen(v doctor.SummaryView, actions []string, at *int
 	return s, above
 }
 
-func (p *Prompter) fittingLayout(v doctor.SummaryView, actions int) (summaryLayout, bool) {
+func (p *Prompter) fittingLayout(render func(summaryLayout) string, actions int) (summaryLayout, bool) {
 	_, rows := p.size()
 	for _, layout := range summaryLayouts {
-		needed := lipgloss.Height(p.renderSummary(v, layout)) + 1 + actions
+		needed := lipgloss.Height(render(layout)) + 1 + actions
 		if layout.help {
 			needed += helpRows
 		}

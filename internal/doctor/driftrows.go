@@ -25,6 +25,7 @@ const (
 	rowLeftBehind      = "%s: %s"
 	rowConflict        = "%s in %s: %s"
 	rowFileConflict    = "%s (%s): %s; exclude the item for one of those agents"
+	rowChoiceSuffix    = "  (%s)"
 	rowBlockedByChoice = "%s blocked by an open decision"
 	rowOutOfDate       = "%s out of date"
 )
@@ -67,7 +68,7 @@ func (s driftSource) byHandText(f drift.Finding) string {
 	case f.Kind == drift.KindLeftBehind:
 		return fmt.Sprintf(rowLeftBehind, s.path(f.Path), f.Detail)
 	case f.Kind == drift.KindSharedConflict && f.Path != "":
-		return fmt.Sprintf(rowFileConflict, s.subject(f), s.path(f.Path), f.Detail)
+		return fmt.Sprintf(rowFileConflict, strings.Join(s.conflictNames(f), ", "), s.path(f.Path), f.Detail)
 	}
 	return fmt.Sprintf(rowConflict, s.subject(f), toolNames(f.Tool), f.Detail)
 }
@@ -95,21 +96,61 @@ func (s driftSource) denyNames(f drift.Finding) []string {
 	return slices.Compact(names)
 }
 
+func (s driftSource) conflictNames(f drift.Finding) []string {
+	var names []string
+	for _, id := range s.blockedItems(f.Path) {
+		if it, found := s.items[id]; found {
+			names = append(names, it.Name)
+		}
+	}
+	if len(names) == 0 {
+		return []string{s.subject(f)}
+	}
+	slices.Sort(names)
+	return slices.Compact(names)
+}
+
+func filesToWrite(changes []plan.FileChange) int {
+	n := 0
+	for _, c := range changes {
+		if rewrites(c) {
+			n++
+		}
+	}
+	return n
+}
+
+func rewrites(c plan.FileChange) bool { return c.Blocked == "" && c.Op != plan.OpNoop }
+
+func changedTools(c plan.FileChange) []string {
+	var tools []string
+	for _, u := range c.Units {
+		tools = append(tools, strings.Split(u.Tool, ",")...)
+	}
+	for _, e := range c.Removed {
+		tools = append(tools, e.Tools()...)
+	}
+	return slices.DeleteFunc(tools, func(tool string) bool { return tool == "" })
+}
+
 func (s driftSource) syncText(outOfDate []drift.Finding) string {
-	if len(outOfDate) == 0 {
+	if len(outOfDate) == 0 && len(s.choices) == 0 {
 		return ""
 	}
 	stale := map[string][]string{}
 	for _, f := range outOfDate {
 		stale[f.Path] = append(stale[f.Path], strings.Split(f.Tool, ",")...)
 	}
-	written, blocked := 0, 0
+	written, blocked := filesToWrite(s.changes), 0
 	agents := map[string]bool{}
 	for _, c := range s.changes {
 		switch {
-		case c.Blocked == "" && c.Op != plan.OpNoop:
-			written++
-			for _, tool := range stale[c.Path] {
+		case rewrites(c):
+			tools := stale[c.Path]
+			if len(tools) == 0 {
+				tools = changedTools(c)
+			}
+			for _, tool := range tools {
 				agents[agentName(tool)] = true
 			}
 		case strings.HasPrefix(c.Blocked, plan.ReasonEditedByHand):

@@ -1,0 +1,11 @@
+[48;2;247;128;226m [m[1;38;2;255;253;245;48;2;247;128;226mPromptStor[m[48;2;247;128;226m [m [38;5;243m5 agents · library 0de2a87 · checked just now[m
+
+[48;2;2;191;135m [m[1;38;2;26;26;31;48;2;2;191;135mIN SYNC[m[48;2;2;191;135m [m  [1mEvery agent matches the library.[m
+
+[1mKnown limits[m [38;5;243m(these stay until your setup changes)[m
+  [38;2;245;196;81m![m Antigravity  can't use [1m19 rules[m      [38;5;243mGemini CLI's memory file is a symlink[m
+  [38;2;245;196;81m![m Antigravity  enforces [1m1 deny[m partly  [38;5;243mnot enforced in the Antigravity App[m
+                                         [38;5;243mand IDE[m
+  [38;2;245;196;81m![m Codex        can't use [1m3 commands[m    [38;5;243mCodex has no custom commands[m
+  [38;5;243m·[m opencode     [1m4 MCP servers[m           [38;5;243mmanaged in[m
+                                         [38;5;243m~/.config/opencode/opencode.json[m

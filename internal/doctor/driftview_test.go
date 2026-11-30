@@ -434,3 +434,27 @@ func TestDriftLinesGolden(t *testing.T) {
 	)
 	testenv.Golden(t, filepath.Join("testdata", "golden", "drift-lines.txt"), []byte(renderDrift(v)))
 }
+
+func TestBlockedSharedConflictRowNamesEveryItemOfTheFile(t *testing.T) {
+	path := inHome("AGENTS.md")
+	change := plan.FileChange{Path: path, Op: plan.OpNoop, Blocked: "shared file conflict", Units: []plan.Unit{{Items: []library.ID{driftRule, driftServer}}}}
+	v := viewOf(driftFixture(change), drift.Finding{Kind: drift.KindSharedConflict, Tool: adapter.Codex, Item: driftRule, Path: path, Detail: "two owners"})
+	want := "commit-style, search (~/AGENTS.md): two owners; exclude the item for one of those agents"
+	if len(v.Rows) != 1 || v.Rows[0].Text != want {
+		t.Errorf("rows %+v, want %q", v.Rows, want)
+	}
+}
+
+func TestKnownLinesWithoutAnyCountLeaveNoGap(t *testing.T) {
+	v := viewOf(driftFixture(), drift.Finding{Kind: drift.KindForeign, Tool: adapter.ClaudeCode, Name: "boost", Detail: "Boost regenerates it"})
+	if out := renderDrift(v); !strings.Contains(out, "\n  · Claude Code  Boost regenerates it\n") {
+		t.Errorf("plain report:\n%s", out)
+	}
+}
+
+func TestDriftRowShowsItsChoice(t *testing.T) {
+	v := DriftView{Lead: leadDrift, Rows: []DriftRow{{Group: DriftDecide, Text: "x", Choice: "yes"}}}
+	if out := renderDrift(v); !strings.Contains(out, "\n  Decide   x  (yes)\n") {
+		t.Errorf("plain report:\n%s", out)
+	}
+}
