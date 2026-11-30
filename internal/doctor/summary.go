@@ -188,7 +188,7 @@ func flowLines(v SummaryView) []string {
 
 func plainRows(c *firstRunChoices, v SummaryView) []SummaryRow {
 	kept := countSummary(c).kept
-	if v.Lead == "" || kept.total() == 0 {
+	if len(v.Grid.Kinds) == 0 || kept.total() == 0 {
 		return v.Rows
 	}
 	return append([]SummaryRow{{Group: GroupKept, Value: kept.String()}}, v.Rows...)

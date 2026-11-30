@@ -17,7 +17,10 @@ import (
 	"github.com/antonL95/promptstor/internal/policy"
 )
 
-const fallbackRows = 24
+const (
+	fallbackRows    = 24
+	crowdedFlowRows = 16
+)
 
 func probeChoice(kind library.Kind, name string, reach []string) *choice {
 	it := library.Item{Kind: kind, Name: name}
@@ -56,13 +59,13 @@ func TestSummaryFitsOneTerminalPage(t *testing.T) {
 	c := crowdedChoices()
 	summary := renderSummary(c)
 
-	flow := flowLines(summaryView(c))
+	flow := wrap(strings.Join(flowLines(summaryView(c)), "\n"), fallbackCols-1)
 	rows := len(wrap(strings.TrimRight(summary, "\n"), fallbackCols-1)) - len(flow) + len(summaryOptions(c)) + 1
 	if rows > fallbackRows-1 {
 		t.Errorf("summary without the flow, options and hint take %d rows at %d columns, want at most %d:\n%s", rows, fallbackCols, fallbackRows-1, summary)
 	}
-	if most := 2*len(c.tools) + 4; len(flow) == 0 || len(flow) > most {
-		t.Errorf("the flow takes %d rows, want 1 to %d:\n%s", len(flow), most, summary)
+	if len(flow) != crowdedFlowRows {
+		t.Errorf("the flow takes %d rows, want %d:\n%s", len(flow), crowdedFlowRows, summary)
 	}
 	for _, tool := range fiveAgents {
 		if n := strings.Count(summary, "\n  "+agentName(tool)+":"); n > 1 {

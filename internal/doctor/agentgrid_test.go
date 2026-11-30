@@ -114,6 +114,137 @@ func TestGainsLinesSayWhenAnAgentGainsNothing(t *testing.T) {
 	}
 }
 
+func TestAgentGridCountsAKeptOwnVersionAsHad(t *testing.T) {
+	claude, codex := adapter.ClaudeCode, adapter.Codex
+	shared := gridChoice(library.KindMCP, "docs", GroupShared, []string{claude}, []string{claude, codex})
+	shared.unsupported = []string{adapter.GeminiCLI}
+	shared.kept = map[string]string{codex: keptOwnFile, adapter.GeminiCLI: keptOwnFile}
+	c := &firstRunChoices{primary: claude, tools: []string{claude, codex, adapter.GeminiCLI}, items: []*choice{shared}}
+	want := []GridCell{{Has: 1}, {Has: 1}, {Has: 1}}
+
+	if got := agentGrid(c).Kinds[0].Cells; !slices.Equal(got, want) {
+		t.Errorf("cells %+v, want %+v", got, want)
+	}
+	for _, line := range gainsLines(c) {
+		if !strings.HasSuffix(line, "  gains nothing") {
+			t.Errorf("line %q", line)
+		}
+	}
+}
+
+func TestAgentGridCountsASiblingVersionOnce(t *testing.T) {
+	p := &summaryPrompter{
+		replies: []string{"Change what is shared", "Apply"},
+		ticks:   map[string][]string{"MCP servers": {"docs"}},
+	}
+	d, s := settled(t, summaryHome(t), p, adapter.Codex)
+	had := func() int {
+		for _, row := range agentGrid(s.choices).Kinds {
+			if row.Label == "MCP servers" {
+				return row.Cells[0].Has
+			}
+		}
+		return 0
+	}
+	before := had()
+
+	if _, err := d.summaryLoop(s); err != nil {
+		t.Fatal(err)
+	}
+
+	if after := had(); before == 0 || after != before {
+		t.Errorf("Codex has %d MCP servers after sharing one docs version, had %d", after, before)
+	}
+}
+
+func TestAgentGridCountsWhatAnUntickedDifferenceLeavesBehind(t *testing.T) {
+	both := []string{adapter.ClaudeCode, adapter.Codex}
+	different := gridChoice(library.KindRule, "Testing", GroupDifferent, both, both)
+	different.winner = adapter.ClaudeCode
+	different.setShared(false)
+	different.kept = different.cand.originals
+	c := &firstRunChoices{primary: adapter.ClaudeCode, tools: both, items: []*choice{different}}
+	want := []GridCell{{Has: 1}, {Has: 1}}
+
+	if got := agentGrid(c).Kinds[0].Cells; !slices.Equal(got, want) {
+		t.Errorf("cells %+v, want %+v", got, want)
+	}
+
+	different.kept = map[string]string{adapter.Codex: keptLinked}
+	if got := agentGrid(c).Kinds[0].Cells[1]; got != (GridCell{}) {
+		t.Errorf("a linked copy is counted: %+v", got)
+	}
+}
+
+func TestLeadNamesTheVersionThatIsUsed(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		winners []string
+		want    string
+	}{
+		{"no differences", nil, "Codex's version"},
+		{"the primary wins", []string{adapter.Codex}, "Codex's version"},
+		{"another agent wins", []string{adapter.ClaudeCode}, "the version you chose"},
+		{"mixed winners", []string{adapter.Codex, adapter.ClaudeCode}, "the version you chose"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := gridChoices()
+			for _, winner := range tc.winners {
+				different := gridChoice(library.KindRule, "Testing "+winner, GroupDifferent, c.tools, c.tools)
+				different.winner = winner
+				c.items = append(c.items, different)
+			}
+			want := "Every agent gets everything shared. Where two disagree, " + tc.want + " is used."
+
+			if got := summaryView(c).Lead; got != want {
+				t.Errorf("lead %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+func TestNoFlowWhenNoAgentGainsAnything(t *testing.T) {
+	both := []string{adapter.ClaudeCode, adapter.Codex}
+	refused := gridChoice(library.KindRule, "Claude only", GroupShared, []string{adapter.ClaudeCode}, []string{adapter.ClaudeCode})
+	refused.unsupported = []string{adapter.Codex}
+	c := &firstRunChoices{primary: adapter.ClaudeCode, tools: both, items: []*choice{
+		gridChoice(library.KindHook, "format", GroupKept, []string{adapter.ClaudeCode}, []string{adapter.ClaudeCode}),
+		refused,
+	}}
+
+	v := summaryView(c)
+
+	if v.Lead != "" || v.Gains != nil || len(v.Grid.Kinds) != 2 {
+		t.Errorf("view %+v", v)
+	}
+	summary := renderSummary(c)
+	if strings.Contains(summary, "gains") || strings.Contains(summary, "Every agent") {
+		t.Errorf("summary:\n%s", summary)
+	}
+	if !strings.Contains(summary, "\n  "+groupLabels[GroupKept]+"      1 hook\n") || len(v.Rows) != 0 {
+		t.Errorf("rows %+v, summary:\n%s", v.Rows, summary)
+	}
+}
+
+func TestAgentGridOrdersUnknownKindsByName(t *testing.T) {
+	both := []string{adapter.ClaudeCode, adapter.Codex}
+	c := &firstRunChoices{primary: adapter.ClaudeCode, tools: both}
+	for _, kind := range []library.Kind{"zeta", "beta", "alpha", "gamma"} {
+		c.items = append(c.items, gridChoice(kind, "x", GroupShared, both, both))
+	}
+	want := []string{"Alphas", "Betas", "Gammas", "Zetas"}
+
+	for range 50 {
+		var got []string
+		for _, row := range agentGrid(c).Kinds {
+			got = append(got, row.Label)
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("rows %q, want %q", got, want)
+		}
+	}
+}
+
 func TestPlainSummaryLeadsWithTheFlow(t *testing.T) {
 	c := gridChoices()
 	different := gridChoice(library.KindRule, "Testing", GroupDifferent, c.tools, c.tools)

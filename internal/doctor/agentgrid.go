@@ -1,6 +1,7 @@
 package doctor
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"slices"
@@ -9,7 +10,21 @@ import (
 	"unicode/utf8"
 )
 
-const leadFormat = "Every agent gets everything shared. Where two disagree, %s's version is used."
+const leadFormat = "Every agent gets everything shared. Where two disagree, %s is used."
+
+func leadLine(c *firstRunChoices) string {
+	version := agentName(c.primary) + "'s version"
+	if slices.ContainsFunc(differences(c), func(ch *choice) bool { return ch.winner != c.primary }) {
+		version = "the version you chose"
+	}
+	return fmt.Sprintf(leadFormat, version)
+}
+
+func (g AgentGrid) anyGains() bool {
+	return slices.ContainsFunc(g.Kinds, func(row GridRow) bool {
+		return slices.ContainsFunc(row.Cells, func(cell GridCell) bool { return cell.Gains+cell.Partly > 0 })
+	})
+}
 
 type AgentGrid struct {
 	Agents []string
@@ -34,13 +49,28 @@ const (
 	flowCannot
 )
 
-func flowOf(ch *choice, tool string) flow {
+func (c *firstRunChoices) heldBySibling(ch *choice, tool string) bool {
+	return perTool(ch.cand.it.Kind) && slices.ContainsFunc(c.items, func(other *choice) bool {
+		_, holds := other.versions[tool]
+		return holds && other != ch && other.group == GroupKept && versionName(other) == versionName(ch)
+	})
+}
+
+func (c *firstRunChoices) flowOf(ch *choice, tool string) flow {
 	if _, has := ch.versions[tool]; has {
 		return flowHas
 	}
+	reason, own := ch.kept[tool]
 	switch {
 	case ch.group == GroupKept:
+		if own && reason != keptLinked {
+			return flowHas
+		}
 		return flowNone
+	case own && c.heldBySibling(ch, tool):
+		return flowNone
+	case own:
+		return flowHas
 	case slices.Contains(ch.partly, tool):
 		return flowPartly
 	case slices.Contains(ch.reach, tool):
@@ -75,7 +105,7 @@ func agentGrid(c *firstRunChoices) AgentGrid {
 	for _, ch := range c.items {
 		flows := make([]flow, len(columns))
 		for at, tool := range columns {
-			flows[at] = flowOf(ch, tool)
+			flows[at] = c.flowOf(ch, tool)
 		}
 		if !slices.ContainsFunc(flows, func(f flow) bool { return f != flowNone }) {
 			continue
@@ -98,7 +128,8 @@ func agentGrid(c *firstRunChoices) AgentGrid {
 	for at, tool := range columns {
 		grid.Agents[at] = agentName(tool)
 	}
-	for _, label := range slices.SortedFunc(maps.Keys(rows), func(a, b string) int { return kindRank(a) - kindRank(b) }) {
+	byRankThenName := func(a, b string) int { return cmp.Or(kindRank(a)-kindRank(b), strings.Compare(a, b)) }
+	for _, label := range slices.SortedFunc(maps.Keys(rows), byRankThenName) {
 		grid.Kinds = append(grid.Kinds, *rows[label])
 	}
 	return grid
@@ -126,7 +157,7 @@ func gainsLines(c *firstRunChoices) []string {
 func gainsText(c *firstRunChoices, tool string) string {
 	var gains, partly, cannot kindCount
 	for _, ch := range c.items {
-		switch flowOf(ch, tool) {
+		switch c.flowOf(ch, tool) {
 		case flowGains:
 			gains.add(itemLabel(ch))
 		case flowPartly:

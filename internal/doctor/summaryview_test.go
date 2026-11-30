@@ -33,7 +33,7 @@ func TestSummaryViewMatchesRenderSummary(t *testing.T) {
 			}
 			kept := countSummary(c).kept
 			unlisted := 0
-			if v.Lead != "" && kept.total() > 0 {
+			if len(v.Grid.Kinds) > 0 && kept.total() > 0 {
 				unlisted = 1
 				if !strings.Contains(summary, "\n  "+groupLabels[GroupKept]+" ") {
 					t.Errorf("the kept row is not printed:\n%s", summary)
