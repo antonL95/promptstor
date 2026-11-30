@@ -27,6 +27,7 @@ const (
 	closingWait      = "\n%d hand edits still wait for you; their files were not synced.\n"
 	closingNothing   = "\nNothing to do.\n"
 	closingFixByHand = "\nNothing PromptStor can do here; fix these by hand.\n"
+	closingFixRows   = "\nThe Fix by hand rows are yours to fix; PromptStor cannot repair them.\n"
 	closingSaved     = "\nSaved your choices.\n"
 	choiceNo         = "left as it is"
 	choiceGrantAdded = "added to the library"
@@ -237,7 +238,10 @@ func (st *reviewState) closing(rows []DriftRow) string {
 	}
 	closing := st.declinedClosing()
 	if slices.ContainsFunc(rows, func(row DriftRow) bool { return row.Group == DriftFixByHand }) {
-		closing += closingFixByHand
+		if closing == "" {
+			return closingFixByHand
+		}
+		return closing + closingFixRows
 	}
 	return cmp.Or(closing, closingNothing)
 }

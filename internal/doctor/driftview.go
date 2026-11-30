@@ -16,7 +16,7 @@ const (
 	leadDrift       = "Since the last check"
 	leadToDecide    = "In sync, with %s to decide."
 	leadLeft        = "In sync, apart from what you chose to leave."
-	leadAnswered    = "In sync. Your answers apply from the next sync."
+	leadAnswered    = "In sync. Your answers apply when you pick Sync or Save."
 	headerFormat    = "%s · library %s · checked just now"
 	shortHashLength = 7
 )

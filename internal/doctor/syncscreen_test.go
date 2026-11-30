@@ -177,6 +177,10 @@ func TestAFailedCheckAfterSyncingIsNotAFailedRun(t *testing.T) {
 	if !strings.Contains(printed, "✓ Synced 3 files.\n") || !strings.Contains(printed, "\n  could not check the result: ") || strings.Contains(printed, inSyncAgain) {
 		t.Errorf("output:\n%s", printed)
 	}
+	_, note, _ := strings.Cut(printed, "could not check the result: ")
+	if !strings.Contains(note, " ~/.config/promptstor/library/rules/broken.md: ") || strings.Contains(note, env.Home) {
+		t.Errorf("the note shows the full home path:\n%s", note)
+	}
 }
 
 func TestYesWithNothingToWriteClosesLikeTheMenuDoes(t *testing.T) {

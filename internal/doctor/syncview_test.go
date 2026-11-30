@@ -130,9 +130,13 @@ func TestClosingKeepsTheFixByHandLineBesideWhatWasDeclined(t *testing.T) {
 
 	got := st.closing([]DriftRow{{Group: DriftDecide}, {Group: DriftFixByHand}})
 
-	want := "\nNothing synced. 1 item still needs your OK.\n\nNothing PromptStor can do here; fix these by hand.\n"
+	want := "\nNothing synced. 1 item still needs your OK.\n\nThe Fix by hand rows are yours to fix; PromptStor cannot repair them.\n"
 	if got != want {
 		t.Errorf("got %q, want %q", got, want)
+	}
+	alone := (&reviewState{}).closing([]DriftRow{{Group: DriftFixByHand}})
+	if want := "\nNothing PromptStor can do here; fix these by hand.\n"; alone != want {
+		t.Errorf("alone %q, want %q", alone, want)
 	}
 }
 

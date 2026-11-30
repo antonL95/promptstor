@@ -20,7 +20,7 @@ const (
 	closingNeedsOK        = "\nNothing synced. %s still need your OK.\n"
 	closingDeclinedStands = "\nNothing synced. What you answered No to stays as it is.\n"
 	noteCodexHooksLine    = "Note: " + NoteCodexHooks + "."
-	noteNotChecked        = "could not check the result: %v"
+	noteNotChecked        = "could not check the result: %s"
 )
 
 var readyOptions = []string{optionReadySync, optionReadyDiffs, optionCancel}
@@ -127,7 +127,7 @@ func (d *doctor) applyStaged(s staged) error {
 	}
 	clean, checkErr := d.matchesLibrary(s)
 	if checkErr != nil {
-		notes = append(notes, fmt.Sprintf(noteNotChecked, checkErr))
+		notes = append(notes, fmt.Sprintf(noteNotChecked, displayText(d.e.Env.Home, checkErr.Error())))
 	}
 	d.showSynced(SyncedView{Count: len(result.Written), AllInSync: clean, Snapshot: result.SnapshotID, Notes: notes})
 	return nil

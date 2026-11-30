@@ -456,7 +456,7 @@ func TestAnAnsweredDecisionNeverClaimsEveryAgentMatches(t *testing.T) {
 	grant := drift.Finding{Kind: drift.KindRuntimeGrant, Tool: adapter.ClaudeCode, Name: "Bash(git status)"}
 	cases := map[string]struct{ choice, lead string }{
 		"left":     {"left as it is", "In sync, apart from what you chose to leave."},
-		"answered": {"added to the library", "In sync. Your answers apply from the next sync."},
+		"answered": {"added to the library", "In sync. Your answers apply when you pick Sync or Save."},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
