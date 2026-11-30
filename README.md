@@ -42,15 +42,17 @@ Until PromptStor starts writing, Ctrl+C or Esc cancels with exit code 130 and no
 
 ### 1. Choose your primary agent
 
-PromptStor lists the coding agents it found. Pick the one you use most with the arrow keys and Enter. Its version wins when agents disagree. The cursor starts on the agent with the most items.
+PromptStor lists the coding agents it found. Pick the one you use most with the arrow keys and Enter. Every agent receives the shared library whichever one you pick. Your choice decides whose version is used when two agents have different versions of the same item. The cursor starts on the agent with the most items.
 
 ```
 ✓ Looking for coding agents
  PromptStor  first run · 5 agents found
 
 ✓ Reading 5 agents' setup
-Which one do you use most?
-Its version wins when tools disagree.
+Which agent do you use most?
+PromptStor gathers the rules, skills and commands of every agent into one
+library and gives the whole library back to each of them. When two agents have
+different versions of the same item, this one's version is used.
 
   Antigravity   0 items
 ▌ Claude Code   36 items
@@ -65,9 +67,21 @@ Its version wins when tools disagree.
 
 ```
 Here is what PromptStor will do
+Every agent gets everything shared. Where two disagree, Claude Code's version
+is used.
+╭─────────────┬─────────────┬─────────┬────────────┬──────────┬─────────────╮
+│             │ Claude Code │ Codex   │ Gemini CLI │ opencode │ Antigravity │
+├─────────────┼─────────────┼─────────┼────────────┼──────────┼─────────────┤
+│ Rules       │ 16 +3       │ 3 +16   │ 0 +19      │ 0 +19    │ 2 +17       │
+│ Skills      │ 14 +2       │ 0 +16   │ 2 +14      │ 0 +16    │ 0 +16       │
+│ Commands    │ 3           │ 0 ✗3    │ 0 +3       │ 0 +3     │ 0 +3        │
+│ Denies      │ 1           │ 0 ✗1    │ 0 +1 part  │ 0 +1     │ 0 +1 part   │
+│ Permissions │ 1 stays     │ ─       │ ─          │ ─        │ ─           │
+│ MCP servers │ 5 stays     │ 3 stays │ ─          │ ─        │ ─           │
+│ Hooks       │ 3 stays     │ ─       │ ─          │ ─        │ ─           │
+╰─────────────┴─────────────┴─────────┴────────────┴──────────┴─────────────╯
+  n has today · +n gains · part only partly · ✗n cannot take · stays not shared
 ╭────────────────────────────────────────────────────────────────╮
-│  SHARED    19 rules · 16 skills · 1 deny                       │
-│   KEPT     1 permission · 8 MCP servers · 3 hooks              │
 │  DIFFERS   2 items · Claude Code's version replaces the others │
 │  SKIPPED   97 items in files managed elsewhere (symlinks)      │
 ╰────────────────────────────────────────────────────────────────╯
@@ -88,14 +102,34 @@ Here is what PromptStor will do
 ↑↓ move  enter choose  esc cancel
 ```
 
-- **SHARED** covers rules, skills, commands, subagents and denies, including those that only one agent has.
-- **KEPT** covers MCP servers, hooks and allows. They stay with the agent they came from.
+The grid has a column for each agent, with the primary first, and a row for each kind of item you have. The first number in a cell is what the agent has today. `+n` is what it gains, `+n part` what it takes only partly and `✗n` what it cannot take. `─` means there is nothing to show. Rules, skills, commands, subagents and denies are shared, including those that only one agent has. MCP servers, hooks and allows show `n stays`, because they stay with the agent they came from.
+
+On a narrower terminal the grid flips, with agents down the side. When that is still too wide, one line for each agent says what it gains, and a **KEPT** row counts what stays. Plain output uses those lines too. With a single agent there is no grid.
+
+Below the grid:
+
 - **DIFFERS** counts items that share a name but not their content. The primary agent's version replaces the others, including files that PromptStor did not create. When the primary agent does not have the item, the version from the agent with the most items wins. Symlinked copies are never replaced.
 - **SKIPPED** counts items in symlinked files. PromptStor does not write through a symlink.
 
 The lines marked `!` are short notes, for example what an agent cannot use, which copies an agent keeps for itself, and how many files are replaced or rules moved. Rules written directly in a tool's rules file are moved into PromptStor's managed section. Import lines and the files they point to stay as they are. Any other original file that a tool already loads and that is not replaced is never deleted, and that tool keeps loading it. A dry run shows the same summary without the menu.
 
-**Change what is shared** opens one tick list for agents and then one for each kind of item. Each list shows where an item goes beside its name, and its title counts the ticked items. Space ticks, `a` ticks or clears everything and Enter confirms. **Review the differences** shows the versions of each difference in boxes. Left and right choose which agent's version wins, and Enter moves on.
+**Change what is shared** opens one tick list for agents and then one for each kind of item.
+
+```
+Rules  3 of 4
+Ticked items go to every agent. Unticked ones stay where they are.
+
+▌ ◉ General          Claude Code and Codex → all agents
+  ◉ Commit style     Claude Code → all agents
+  ◉ SQL migrations   Codex → all agents
+  ○ Scratch notes    stays in Claude Code only
+
+space tick  a all  / filter  enter done  esc cancel
+```
+
+Beside its name, a ticked item shows which agents have it and where it goes. An unticked one shows where it stays, and the text changes as you tick. The title counts the ticked items. Space ticks, `a` ticks or clears everything, `/` filters by name and Enter confirms.
+
+**Review the differences** shows the versions of each difference in boxes. Left and right choose which agent's version wins, and Enter moves on.
 
 ```
 Difference 1 of 2  rule General
