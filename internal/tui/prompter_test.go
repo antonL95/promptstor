@@ -873,7 +873,7 @@ func TestChangeRowNeverCutsWhereAnItemGoesAtEightyColumns(t *testing.T) {
 		"Commit style 4 agents → all agents",
 		"Testing → all agents; Claude Code keeps its own",
 		"Permissions from antigr… 3 agents → all agents but Codex",
-		"PreToolUse Bash 1 agent → all agents but 3; 1 keeps its own",
+		"PreToolUse Bash → all but 3 agents; 1 agent keeps its own",
 	)
 	s.Update(tea.KeyPressMsg{Code: 'a', Text: "a"})
 	check(

@@ -75,10 +75,55 @@ func TestChangeRowSaysFromWhereToWhere(t *testing.T) {
 	want := []string{
 		"shared\tClaude Code → all agents\tstays in Claude Code only",
 		"rm\tClaude Code → all agents but Codex\tstays in Claude Code only",
-		"own\tCodex and Claude Code → all agents; Claude Code keeps its own\tstays in Codex and Claude Code only",
+		"own\tCodex → all agents; Claude Code keeps its own\tstays in Codex and Claude Code only",
 	}
 	if !slices.Equal(p.opts, want) {
 		t.Errorf("labels\n%q\nwant\n%q", p.opts, want)
+	}
+}
+
+func TestChangeRowNeverNamesASourceAsKeepingItsOwn(t *testing.T) {
+	claude, codex, gemini := adapter.ClaudeCode, adapter.Codex, adapter.GeminiCLI
+	all := []string{claude, codex, gemini}
+	row := func(name, winner string, holders, keepers, unsupported []string) *choice {
+		ch := gridChoice(library.KindRule, name, GroupShared, holders, all)
+		ch.winner, ch.unsupported, ch.kept = winner, unsupported, map[string]string{}
+		for _, tool := range keepers {
+			ch.kept[tool] = keptOwnFile
+		}
+		return ch
+	}
+	items := []*choice{
+		row("only holder", codex, []string{codex}, []string{codex}, nil),
+		row("and cannot", codex, []string{codex}, []string{codex}, []string{gemini}),
+		row("winner keeps", codex, []string{codex, claude}, []string{codex}, nil),
+		row("loser keeps", codex, []string{codex, claude}, []string{claude}, nil),
+		row("both keep", codex, []string{codex, claude}, []string{claude, codex}, nil),
+		row("all keep", codex, all, all, nil),
+	}
+	p := &togglingPrompter{toggle: keepTicks}
+	d := summaryDoctor(fiveAgentHome(t), p, Options{})
+	s := &firstRunState{choices: &firstRunChoices{primary: codex, tools: all, items: items}}
+
+	if err := d.changeList(s, "Rules", items, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	var got []string
+	for _, opt := range p.opts {
+		_, ticked, _ := SplitOption(opt)
+		got = append(got, ticked)
+	}
+	want := []string{
+		"Codex → all other agents",
+		"Codex → all other agents but Gemini CLI",
+		"Codex → all other agents",
+		"Codex → all agents; Claude Code keeps its own",
+		"Codex and Claude Code → all other agents",
+		"Codex, Claude Code and Gemini CLI → all agents",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("rows\n%q\nwant\n%q", got, want)
 	}
 }
 

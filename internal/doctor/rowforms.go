@@ -1,19 +1,17 @@
 package doctor
 
-import (
-	"strconv"
-	"strings"
-)
+import "strings"
 
 const (
-	flowArrow    = " → "
-	staysPrefix  = "stays in "
-	staysSuffix  = " only"
-	allAgents    = "all agents"
-	allAgentsBut = "all agents but "
-	keepsOwnOne  = " keeps its own"
-	keepOwnMany  = " keep their own"
-	ownSeparator = "; "
+	flowArrow      = " → "
+	staysPrefix    = "stays in "
+	staysSuffix    = " only"
+	allAgents      = "all agents"
+	allOtherAgents = "all other agents"
+	butSeparator   = " but "
+	keepsOwnOne    = " keeps its own"
+	keepOwnMany    = " keep their own"
+	ownSeparator   = "; "
 )
 
 func RowForms(detail string) []string {
@@ -45,15 +43,21 @@ func agentCount(names string) string { return counted(listed(names), "agent") }
 
 func compactDestination(destination string) string {
 	where, own, keeps := strings.Cut(destination, ownSeparator)
-	if names, but := strings.CutPrefix(where, allAgentsBut); but {
-		where = allAgentsBut + strconv.Itoa(listed(names))
+	if everyone, names, but := strings.Cut(where, butSeparator); but {
+		where = "all" + butSeparator + excludedCount(everyone, listed(names))
 	}
 	if !keeps {
 		return where
 	}
 	if names, one := strings.CutSuffix(own, keepsOwnOne); one {
-		return where + ownSeparator + strconv.Itoa(listed(names)) + keepsOwnOne
+		return where + ownSeparator + agentCount(names) + keepsOwnOne
 	}
-	names := strings.TrimSuffix(own, keepOwnMany)
-	return where + ownSeparator + strconv.Itoa(listed(names)) + keepOwnMany
+	return where + ownSeparator + agentCount(strings.TrimSuffix(own, keepOwnMany)) + keepOwnMany
+}
+
+func excludedCount(everyone string, excluded int) string {
+	if everyone == allOtherAgents {
+		return counted(excluded, "other agent")
+	}
+	return counted(excluded, "agent")
 }

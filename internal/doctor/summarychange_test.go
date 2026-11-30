@@ -105,10 +105,10 @@ func TestWhereItGoesSkipsLinkedCopies(t *testing.T) {
 	ch.winner = adapter.Codex
 	ch.kept = map[string]string{adapter.GeminiCLI: keptOwnFile, adapter.ClaudeCode: keptOwnFile, adapter.OpenCode: keptLinked}
 
-	got := whereItGoes(ch)
+	from, to := flowOfRow([]string{adapter.Codex}, ch, len(fiveAgents))
 
-	if want := "all agents; Claude Code and Gemini CLI keep their own"; got != want {
-		t.Errorf("whereItGoes = %q, want %q", got, want)
+	if want := "all agents; Claude Code and Gemini CLI keep their own"; to != want || !slices.Equal(from, []string{adapter.Codex}) {
+		t.Errorf("flowOfRow = %q, %q, want %q", from, to, want)
 	}
 }
 

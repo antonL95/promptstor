@@ -97,15 +97,16 @@ func (d *doctor) changeList(s *firstRunState, title string, items []*choice, asT
 	labels := make([]string, len(items))
 	var ticked []int
 	for at, ch := range items {
-		from := agentList(s.choices.holders(ch))
+		holders := s.choices.holders(ch)
 		form, previewed := asTicked[ch.key]
 		if !previewed {
 			form = ch
 		}
+		from, to := flowOfRow(holders, form, len(s.choices.tools))
 		labels[at] = strings.Join([]string{
 			truncate(ch.cand.it.Name, pickLabel),
-			from + flowArrow + whereItGoes(form),
-			staysPrefix + from + staysSuffix,
+			agentList(from) + flowArrow + to,
+			staysPrefix + agentList(holders) + staysSuffix,
 		}, DetailSep)
 		if ch.shared() {
 			ticked = append(ticked, at)
@@ -191,12 +192,31 @@ func onePerName(items []*choice, picked []int) []int {
 	})
 }
 
-func whereItGoes(ch *choice) string {
-	where := allAgents
-	if len(ch.unsupported) > 0 {
-		where = allAgentsBut + agentList(ch.unsupported)
+func flowOfRow(holders []string, ch *choice, agents int) (from []string, to string) {
+	keepers := keepingOwn(ch)
+	keeps := func(tool string) bool { return slices.Contains(keepers, tool) }
+	others := slices.DeleteFunc(slices.Clone(holders), keeps)
+	if !keeps(ch.winner) && len(others) > 0 {
+		return others, whereItGoes(allAgents, ch.unsupported, keepers)
 	}
-	switch own := keepingOwn(ch); len(own) {
+	from = slices.DeleteFunc(slices.Clone(holders), func(tool string) bool { return !keeps(tool) })
+	if len(from) == 0 {
+		from = holders
+	}
+	everyone := allOtherAgents
+	if len(from) == agents {
+		everyone = allAgents
+	}
+	elsewhere := slices.DeleteFunc(keepers, func(tool string) bool { return slices.Contains(from, tool) })
+	return from, whereItGoes(everyone, ch.unsupported, elsewhere)
+}
+
+func whereItGoes(everyone string, unsupported, own []string) string {
+	where := everyone
+	if len(unsupported) > 0 {
+		where += butSeparator + agentList(unsupported)
+	}
+	switch len(own) {
 	case 0:
 		return where
 	case 1:
