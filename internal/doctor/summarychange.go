@@ -102,10 +102,9 @@ func (d *doctor) changeList(s *firstRunState, title string, items []*choice, asT
 		if !previewed {
 			form = ch
 		}
-		from, to := flowOfRow(holders, form, len(s.choices.tools))
 		labels[at] = strings.Join([]string{
 			truncate(ch.cand.it.Name, pickLabel),
-			agentList(from) + flowArrow + to,
+			tickedText(holders, gridColumns(s.choices), form),
 			staysPrefix + agentList(holders) + staysSuffix,
 		}, DetailSep)
 		if ch.shared() {
@@ -192,23 +191,35 @@ func onePerName(items []*choice, picked []int) []int {
 	})
 }
 
-func flowOfRow(holders []string, ch *choice, agents int) (from []string, to string) {
+func tickedText(holders, columns []string, ch *choice) string {
+	if len(columns) == 1 {
+		return agentList(columns) + staysSuffix
+	}
+	from, to := flowOfRow(holders, columns, ch)
+	return agentList(from) + flowArrow + to
+}
+
+func flowOfRow(holders, columns []string, ch *choice) (from []string, to string) {
+	if ch.group == GroupDifferent {
+		holders = []string{ch.winner}
+	}
+	unsupported := slices.DeleteFunc(slices.Clone(columns), func(tool string) bool { return !slices.Contains(ch.unsupported, tool) })
 	keepers := keepingOwn(ch)
 	keeps := func(tool string) bool { return slices.Contains(keepers, tool) }
 	others := slices.DeleteFunc(slices.Clone(holders), keeps)
 	if !keeps(ch.winner) && len(others) > 0 {
-		return others, whereItGoes(allAgents, ch.unsupported, keepers)
+		return others, whereItGoes(allAgents, unsupported, keepers)
 	}
 	from = slices.DeleteFunc(slices.Clone(holders), func(tool string) bool { return !keeps(tool) })
 	if len(from) == 0 {
 		from = holders
 	}
 	everyone := allOtherAgents
-	if len(from) == agents {
+	if len(from) == len(columns) {
 		everyone = allAgents
 	}
 	elsewhere := slices.DeleteFunc(keepers, func(tool string) bool { return slices.Contains(from, tool) })
-	return from, whereItGoes(everyone, ch.unsupported, elsewhere)
+	return from, whereItGoes(everyone, unsupported, elsewhere)
 }
 
 func whereItGoes(everyone string, unsupported, own []string) string {

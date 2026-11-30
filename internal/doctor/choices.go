@@ -257,6 +257,7 @@ func (d *doctor) reach(ch *choice, selected []string) error {
 	}
 	for _, tool := range selected {
 		if !d.supports(tool, ch.cand.it.Kind) {
+			ch.unsupported = append(ch.unsupported, tool)
 			continue
 		}
 		units, unsupported, err := d.exportFor(ch.cand, tool)
