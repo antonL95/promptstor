@@ -280,7 +280,20 @@ func pick(answer string, opts []string) (int, bool) {
 		label, _, _ := strings.Cut(opt, DetailSep)
 		return strings.EqualFold(label, answer) || strings.EqualFold(inParens(opt), answer)
 	})
-	return at, at >= 0
+	if at >= 0 {
+		return at, true
+	}
+	return onlyStartingWith(answer, opts)
+}
+
+func onlyStartingWith(answer string, opts []string) (int, bool) {
+	found, matches := -1, 0
+	for at, opt := range opts {
+		if answer != "" && strings.HasPrefix(strings.ToLower(opt), strings.ToLower(answer)) {
+			found, matches = at, matches+1
+		}
+	}
+	return found, matches == 1
 }
 
 func pickAll(answer string, opts []string) ([]int, bool) {

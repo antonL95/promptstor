@@ -29,7 +29,7 @@ import (
 const (
 	applyChanges  = "Here is what PromptStor will do"
 	syncNow       = "Sync now"
-	handEdited    = "was edited by hand"
+	handEdited    = " edited by hand"
 	keepSecret    = "Keep it anyway?"
 	promoteGrant  = "Add the runtime grant"
 	acknowledge   = "needs your OK"
@@ -69,7 +69,10 @@ func (s *script) Select(q string, opts []string, def int) (int, error) {
 	if !found {
 		return def, nil
 	}
-	if at := slices.IndexFunc(opts, func(opt string) bool { return opt == reply || strings.EqualFold(opt, reply) }); at >= 0 {
+	kept := func(opt string) bool {
+		return reply == keepMyEdit && opt != editRemoved && strings.HasPrefix(opt, "Keep my edit")
+	}
+	if at := slices.IndexFunc(opts, func(opt string) bool { return strings.EqualFold(opt, reply) || kept(opt) }); at >= 0 {
 		return at, nil
 	}
 	return 0, fmt.Errorf("question %q has no option %q in %v", q, reply, opts)

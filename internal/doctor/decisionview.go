@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 
@@ -13,6 +15,7 @@ import (
 
 	"github.com/antonL95/promptstor/internal/adapter"
 	"github.com/antonL95/promptstor/internal/drift"
+	"github.com/antonL95/promptstor/internal/fsx"
 	"github.com/antonL95/promptstor/internal/library"
 	"github.com/antonL95/promptstor/internal/manifest"
 	"github.com/antonL95/promptstor/internal/plan"
@@ -23,6 +26,9 @@ import (
 const (
 	decisionPosition  = "%d of %d"
 	titleHandEdit     = "%s was edited by hand"
+	titleSeveralEdit  = "Your %s in %s were edited by hand"
+	notInThisSync     = "(not part of this sync)"
+	detailAckYes      = "Yes accepts that, and %s gets only what it can express."
 	titleAck          = "%s needs your OK for the %s %s"
 	titleGrant        = "Add the runtime grant %s to the library?"
 	titleRemoveCopy   = "Remove PromptStor's copy of %s?"
@@ -90,17 +96,64 @@ func (s driftSource) placed(path, tools string) string {
 	return fmt.Sprintf(whereFormat, path, toolNames(tools))
 }
 
-func (a asking) handEdit(f drift.Finding) (DecisionView, error) {
+func (a asking) handEdit(f drift.Finding, items []library.ID) DecisionView {
 	s := a.source
 	detail := f.Detail
 	if strings.Contains(detail, drift.DetailHandEdit) {
 		detail = ""
 	}
-	v := a.view(fmt.Sprintf(titleHandEdit, s.editedSubject(f)), s.placed(s.location(f), f.Tool), detail)
-	v.Removed = f.Removal
-	var err error
-	v.Library, v.Edit, err = s.editTexts(f)
-	return v, err
+	if len(items) > 1 {
+		return a.view(fmt.Sprintf(titleSeveralEdit, s.pluralLabel(items), s.location(f)), toolNames(f.Tool), detail)
+	}
+	return a.view(fmt.Sprintf(titleHandEdit, s.subject(f)), s.placed(s.location(f), f.Tool), detail)
+}
+
+func (s driftSource) pluralLabel(ids []library.ID) string {
+	label := s.kindLabel(ids[0])
+	if slices.ContainsFunc(ids, func(id library.ID) bool { return s.kindLabel(id) != label }) {
+		label = "item"
+	}
+	_, plural, _ := strings.Cut(counted(len(ids), label), " ")
+	return plural
+}
+
+func (d *doctor) handEditView(f drift.Finding, a asking) DecisionView {
+	unit, planned := a.source.editedUnit(f)
+	readable := planned
+	if !planned {
+		unit, readable = d.heldUnit(f)
+	}
+	v := a.handEdit(f, unit.items)
+	if !readable {
+		return v
+	}
+	inLibrary, onDisk, err := a.source.editTexts(f, unit)
+	if err != nil {
+		return v
+	}
+	if !planned && !f.Removal {
+		inLibrary = notInThisSync
+	}
+	v.Library, v.Edit, v.Removed = inLibrary, onDisk, f.Removal
+	return v
+}
+
+func (d *doctor) heldUnit(f drift.Finding) (editedUnit, bool) {
+	entry, err := d.ownedEntry(f)
+	if err != nil {
+		return editedUnit{}, false
+	}
+	unit := editedUnit{kind: entry.Unit, items: entry.Items, secret: entry.Secret}
+	found, err := fsx.Inspect(entry.Path)
+	if err != nil || !found.Exists || found.IsLink || !found.Mode.IsRegular() {
+		return unit, false
+	}
+	data, err := os.ReadFile(entry.Path)
+	if err != nil {
+		return unit, false
+	}
+	unit.change = plan.FileChange{Path: entry.Path, Before: data, Exists: true}
+	return unit, true
 }
 
 func (a asking) ack(f drift.Finding) DecisionView {
@@ -109,7 +162,9 @@ func (a asking) ack(f drift.Finding) DecisionView {
 	if f.Path != "" {
 		where = s.placed(s.location(f), f.Tool)
 	}
-	return a.view(fmt.Sprintf(titleAck, toolNames(f.Tool), s.kindLabel(f.Item), s.subject(f)), where, f.Detail)
+	agents := toolNames(f.Tool)
+	detail := strings.TrimSuffix(f.Detail, ".") + ". " + fmt.Sprintf(detailAckYes, agents)
+	return a.view(fmt.Sprintf(titleAck, agents, s.kindLabel(f.Item), s.subject(f)), where, detail)
 }
 
 func (a asking) grant(f drift.Finding) DecisionView {
@@ -150,16 +205,12 @@ func (s driftSource) editedUnit(f drift.Finding) (editedUnit, bool) {
 	return editedUnit{}, false
 }
 
-func (s driftSource) editTexts(f drift.Finding) (inLibrary, onDisk string, err error) {
-	u, found := s.editedUnit(f)
-	if !found {
-		return "", "", fmt.Errorf("show the hand edit in %s: it is not in the plan", f.Path)
+func (s driftSource) editTexts(f drift.Finding, u editedUnit) (inLibrary, onDisk string, err error) {
+	current, found, err := plan.ExtractUnit(u.kind, u.change.Before, f.Key, u.change.Exists)
+	if err != nil || !found {
+		return "", "", errors.Join(fmt.Errorf("show the hand edit in %s", f.Path), err)
 	}
-	current, _, err := plan.ExtractUnit(u.kind, u.change.Before, f.Key, u.change.Exists)
-	if err != nil {
-		return "", "", fmt.Errorf("show the hand edit in %s: %w", f.Path, err)
-	}
-	hidden := u.secret || u.change.Carries(s.hidden)
+	hidden := u.secret || u.change.Carries(s.hidden) || slices.ContainsFunc(u.items, func(id library.ID) bool { return s.hidden[id] })
 	side := func(content []byte) string {
 		switch {
 		case len(content) == 0:

@@ -1,6 +1,7 @@
 package doctor
 
 import (
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -23,6 +24,9 @@ const (
 	warnLoseMany        = "%s lose this %s; their sections are removed on the next sync.\n"
 	refuseProjectSecret = "The hand edit in %s looks like it holds a secret, and the project library is shared with the repository. It is left blocked: move the secret to an env variable first.\n"
 	questionKeepSecret  = "Keep it anyway?"
+	detailKeepSecret    = "Yes stores it in %s and keeps the item only in %s."
+	detailLosesOne      = "%s loses this %s."
+	detailLoseMany      = "%s lose this %s."
 	noteMovedSecret     = "The secret in %s was moved to a reference. Set %s in your environment; the file is rewritten to use the reference instead of the value.\n"
 	noteHeaderVariable  = "%s holds the whole header value, for example Bearer followed by the token.\n"
 	needsSetupRef       = "needs-setup:"
@@ -39,31 +43,45 @@ var (
 	removalOptions  = []string{handLeave, handRelease, handRemove}
 )
 
+const (
+	atLeave = iota
+	atKeep
+	atReplace
+)
+
 func (d *doctor) resolveHandEdit(f drift.Finding, s *staged, a asking) error {
-	options := handEditOptions
-	if f.Removal {
-		options = removalOptions
-	}
-	view, err := a.handEdit(f)
-	if err != nil {
-		return err
-	}
-	at, err := d.ask(view, options, 0)
+	view, options := d.handEditQuestion(f, a)
+	at, err := d.ask(view, options, atLeave)
 	if err != nil {
 		return err
 	}
 	unit := plan.UnitRef{Path: f.Path, Key: f.Key}
-	switch options[at] {
-	case handLeave:
+	switch {
+	case at == atLeave:
 		s.unresolved++
-	case handPull:
-		return d.keepHandEdit(f, s, view)
-	case handRelease:
-		s.releaseUnits = append(s.releaseUnits, unit)
-	case handOverwrite, handRemove:
+	case at == atReplace:
 		s.overwrite = append(s.overwrite, unit)
+	case f.Removal:
+		s.releaseUnits = append(s.releaseUnits, unit)
+	default:
+		s.keepLabel = options[atKeep]
+		return d.keepHandEdit(f, s, view)
 	}
 	return nil
+}
+
+func (d *doctor) handEditQuestion(f drift.Finding, a asking) (DecisionView, []string) {
+	options := slices.Clone(handEditOptions)
+	if f.Removal {
+		options = slices.Clone(removalOptions)
+	}
+	if d.opt.JSON {
+		return a.handEdit(f, nil), options
+	}
+	if !f.Removal {
+		options[atKeep] = d.keepLabel(f)
+	}
+	return d.handEditView(f, a), options
 }
 
 func (d *doctor) keepHandEdit(f drift.Finding, s *staged, view DecisionView) error {
@@ -114,14 +132,17 @@ func (d *doctor) keepSecret(f drift.Finding, items []stagedItem, view DecisionVi
 	}
 	d.w.printf(warnSecretEdit, d.path(f.Path), strings.Join(stored, ", "), strings.Join(tools, ", "), d.path(f.Path))
 	slices.Sort(losing)
+	detail := fmt.Sprintf(detailKeepSecret, strings.Join(stored, ", "), joinedNames(tools))
 	switch losing = slices.Compact(losing); len(losing) {
 	case 0:
 	case 1:
 		d.w.printf(warnLosesOne, losing[0], kindLabel(items[0].it.Kind))
+		detail += " " + fmt.Sprintf(detailLosesOne, agentName(losing[0]), kindLabel(items[0].it.Kind))
 	default:
 		d.w.printf(warnLoseMany, strings.Join(losing, " and "), kindLabel(items[0].it.Kind))
+		detail += " " + fmt.Sprintf(detailLoseMany, joinedNames(losing), kindLabel(items[0].it.Kind))
 	}
-	return d.askYesNo(DecisionView{Position: view.Position, Title: view.Title, Where: view.Where, Detail: questionKeepSecret}, false)
+	return d.askYesNo(DecisionView{Position: view.Position, Title: view.Title, Where: view.Where, Detail: printable(detail + " " + questionKeepSecret)}, false)
 }
 
 func (d *doctor) receivers(it library.Item, except []string) []string {

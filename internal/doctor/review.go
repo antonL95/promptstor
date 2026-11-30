@@ -27,6 +27,7 @@ type staged struct {
 	variables    *variableNamer
 	kept         policy.KeptCopies
 	keptChanged  bool
+	keepLabel    string
 }
 
 type stagedItem struct {
@@ -177,25 +178,50 @@ func (d *doctor) reportNotes(r drift.Report) {
 }
 
 func (d *doctor) resolveAll(r drift.Report, s *staged) error {
-	source, err := d.driftSource(s.kept)
-	if err != nil {
-		return err
-	}
-	asked, total := 0, 0
-	for _, f := range r.Findings {
-		if asksDecision(f, s.kept) {
-			total++
+	source := driftSource{home: d.e.Env.Home}
+	if !d.opt.JSON {
+		built, err := d.driftSource(s.kept)
+		if err != nil {
+			return err
 		}
+		source = built
 	}
-	for _, f := range r.Findings {
+	asked := 0
+	for at, f := range r.Findings {
 		if asksDecision(f, s.kept) {
 			asked++
 		}
-		if err := d.resolve(f, s, asking{source: source, position: positionOf(asked, total)}); err != nil {
+		a := asking{source: source, position: positionAt(asked, f, r.Findings[at+1:], s.kept)}
+		if err := d.resolve(f, s, a); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func remembered(f drift.Finding) bool {
+	return (f.Kind == drift.KindSharedConflict || f.Kind == drift.KindInfo) && adapter.AdoptedCopy(f.Detail) && f.OverridesHash != ""
+}
+
+func positionAt(asked int, current drift.Finding, rest []drift.Finding, kept policy.KeptCopies) string {
+	counted := map[policy.KeptCopy]bool{}
+	if remembered(current) {
+		counted[copyDecision(current)] = true
+	}
+	total := asked
+	for _, next := range rest {
+		if !asksDecision(next, kept) {
+			continue
+		}
+		if remembered(next) {
+			if counted[copyDecision(next)] {
+				continue
+			}
+			counted[copyDecision(next)] = true
+		}
+		total++
+	}
+	return positionOf(asked, total)
 }
 
 func (d *doctor) resolve(f drift.Finding, s *staged, a asking) error {

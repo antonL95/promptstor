@@ -1,6 +1,7 @@
 package doctor
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 
@@ -228,10 +229,15 @@ func (d *doctor) printHeld(held int, one, many string) {
 
 func (d *doctor) decideOpen(st *reviewState) error {
 	open := st.undecided()
+	asked := 0
 	for at, f := range open {
 		before := st.staged
 		before.acks.List = slices.Clone(before.acks.List)
-		if err := d.resolve(f, &st.staged, asking{source: st.source, position: positionOf(at+1, len(open))}); err != nil {
+		if asksDecision(f, st.staged.kept) {
+			asked++
+		}
+		a := asking{source: st.source, position: positionAt(asked, f, open[at+1:], st.staged.kept)}
+		if err := d.resolve(f, &st.staged, a); err != nil {
 			return err
 		}
 		st.choices[f] = choiceMade(f, before, st.staged)
@@ -256,7 +262,7 @@ func handEditChoice(f drift.Finding, before, after staged) string {
 	case len(after.releaseUnits) > len(before.releaseUnits):
 		return handRelease
 	case len(after.items) > len(before.items) || len(after.overwrite) == len(before.overwrite):
-		return handPull
+		return cmp.Or(after.keepLabel, handPull)
 	case f.Removal:
 		return handRemove
 	}
