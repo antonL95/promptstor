@@ -1,0 +1,31 @@
+Agents: Space to tick, Enter when done
+  Codex (primary), always synced
+  1) Antigravity
+  2) Claude Code
+  3) Gemini CLI
+  4) opencode
+choose, separated by commas [1,2,3,4]: Rules: Space to tick, Enter when done
+Ticked items go to every agent. Unticked ones stay where they are.
+  1) Commits (Codex and Claude Code → all agents)
+  2) Testing (Codex and Claude Code → all agents)
+  3) Reviews (Claude Code → all agents)
+choose, separated by commas [1,2,3]: Skills: Space to tick, Enter when done
+Ticked items go to every agent. Unticked ones stay where they are.
+  1) lint-check (Codex → all agents; Codex keeps its own)
+  2) release-notes (Claude Code → all agents)
+choose, separated by commas [1,2]: Commands: Space to tick, Enter when done
+Ticked items go to every agent. Unticked ones stay where they are.
+  1) review (Claude Code → all agents)
+choose, separated by commas [1]: Denies: Space to tick, Enter when done
+Ticked items go to every agent. Unticked ones stay where they are.
+  1) Permissions from antigr… (Antigravity, Claude Code and opencode → all agents but Codex)
+  2) Permissions from claude… (Claude Code → all agents)
+choose, separated by commas [1,2]: MCP servers: Space to tick, Enter when done
+Ticked items go to every agent. Unticked ones stay where they are.
+  1) docs (stays in Claude Code only)
+  2) docs (stays in Codex only)
+  3) tracker (stays in Codex only)
+choose, separated by commas []: Hooks: Space to tick, Enter when done
+Ticked items go to every agent. Unticked ones stay where they are.
+  1) PreToolUse Bash (stays in Claude Code only)
+choose, separated by commas []: 

@@ -837,6 +837,70 @@ func TestMultiSelectRowTextFollowsTick(t *testing.T) {
 	check("ticking all that is filtered", "docs "+codexTo, "docs "+geminiTo)
 }
 
+func tickRows(s *screen) []string {
+	var found []string
+	for line := range strings.SplitSeq(ansi.Strip(s.View().Content), "\n") {
+		if _, row, marked := cutTick(line); marked {
+			found = append(found, strings.Join(strings.Fields(row), " "))
+		}
+	}
+	return found
+}
+
+func TestChangeRowNeverCutsWhereAnItemGoesAtEightyColumns(t *testing.T) {
+	opts := []string{
+		"Commit style\tClaude Code, Codex, Gemini CLI and opencode → all agents\tstays in Claude Code, Codex, Gemini CLI and opencode only",
+		"Testing\tCodex and Claude Code → all agents; Claude Code keeps its own\tstays in Codex and Claude Code only",
+		"Permissions from antigr…\tAntigravity, Claude Code and opencode → all agents but Codex\tstays in Antigravity, Claude Code and opencode only",
+		"PreToolUse Bash\tClaude Code → all agents but Antigravity, Codex and Gemini CLI; Codex keeps its own\tstays in Claude Code only",
+	}
+	p, _ := prompter(t, nil)
+	s := p.multiSelectScreen("Rules", opts, &[]int{0, 1, 2, 3})
+	firstFrame(s)
+	check := func(want ...string) {
+		t.Helper()
+		if got := tickRows(s); !slices.Equal(got, want) {
+			t.Errorf("rows\n%q\nwant\n%q", got, want)
+		}
+		for line := range strings.SplitSeq(ansi.Strip(s.View().Content), "\n") {
+			if lipgloss.Width(line) > 80 {
+				t.Errorf("a row is wider than the screen: %q", line)
+			}
+		}
+	}
+
+	check(
+		"Commit style 4 agents → all agents",
+		"Testing → all agents; Claude Code keeps its own",
+		"Permissions from antigr… 3 agents → all agents but Codex",
+		"PreToolUse Bash 1 agent → all agents but 3; 1 keeps its own",
+	)
+	s.Update(tea.KeyPressMsg{Code: 'a', Text: "a"})
+	check(
+		"Commit style stays in 4 agents only",
+		"Testing stays in Codex and Claude Code only",
+		"Permissions from antigr… stays in 3 agents only",
+		"PreToolUse Bash stays in Claude Code only",
+	)
+}
+
+func TestPrivateUseCharactersInANameNeverMoveARowsText(t *testing.T) {
+	opts := []string{
+		"first\tone → all agents\tstays in one only",
+		"xy\ttwo → all agents\tstays in two only",
+		"p\U00100000q\tthree → all agents\tstays in three only",
+	}
+	p, _ := prompter(t, nil)
+	s := p.multiSelectScreen("Rules", opts, &[]int{0, 1, 2})
+	firstFrame(s)
+	s.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+
+	want := []string{"first one → all agents", "xy two → all agents", "p�q three → all agents"}
+	if got := tickRows(s); !slices.Equal(got, want) {
+		t.Errorf("rows\n%q\nwant\n%q", got, want)
+	}
+}
+
 func cutTick(line string) (before, row string, found bool) {
 	for _, mark := range []string{"◉ ", "○ "} {
 		if before, row, found = strings.Cut(line, mark); found {
@@ -860,7 +924,7 @@ func TestMultiSelectRowTextThatFollowsTheTickIsDimmedAndCut(t *testing.T) {
 		}
 	}
 	for _, r := range view {
-		if r >= 0xE000 && r <= 0xF8FF {
+		if r >= firstMarker {
 			t.Fatalf("a placeholder reached the view:\n%q", view)
 		}
 	}

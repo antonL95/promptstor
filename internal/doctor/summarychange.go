@@ -42,6 +42,10 @@ func (d *doctor) change(s *firstRunState) error {
 	if err := d.changeAgents(s); err != nil {
 		return err
 	}
+	asTicked, err := d.asTicked(s, s.choices.items)
+	if err != nil {
+		return err
+	}
 	for _, list := range changeLists {
 		var items []*choice
 		for _, ch := range s.choices.items {
@@ -52,7 +56,7 @@ func (d *doctor) change(s *firstRunState) error {
 		if len(items) == 0 {
 			continue
 		}
-		if err := d.changeList(s, list.title, items); err != nil {
+		if err := d.changeList(s, list.title, items, asTicked); err != nil {
 			return err
 		}
 	}
@@ -89,19 +93,19 @@ func (d *doctor) changeAgents(s *firstRunState) error {
 	return d.resettle(s)
 }
 
-func (d *doctor) changeList(s *firstRunState, title string, items []*choice) error {
-	asTicked, err := d.asTicked(s, items)
-	if err != nil {
-		return err
-	}
+func (d *doctor) changeList(s *firstRunState, title string, items []*choice, asTicked map[string]*choice) error {
 	labels := make([]string, len(items))
 	var ticked []int
 	for at, ch := range items {
 		from := agentList(s.choices.holders(ch))
+		form, previewed := asTicked[ch.key]
+		if !previewed {
+			form = ch
+		}
 		labels[at] = strings.Join([]string{
 			truncate(ch.cand.it.Name, pickLabel),
-			from + " → " + whereItGoes(asTicked[at]),
-			"stays in " + from + " only",
+			from + flowArrow + whereItGoes(form),
+			staysPrefix + from + staysSuffix,
 		}, DetailSep)
 		if ch.shared() {
 			ticked = append(ticked, at)
@@ -123,12 +127,12 @@ func (d *doctor) changeList(s *firstRunState, title string, items []*choice) err
 	return nil
 }
 
-func (d *doctor) asTicked(s *firstRunState, items []*choice) ([]*choice, error) {
-	forms := slices.Clone(items)
-	var rounds [][]int
+func (d *doctor) asTicked(s *firstRunState, items []*choice) (map[string]*choice, error) {
+	forms := map[string]*choice{}
+	var rounds [][]*choice
 	versions := map[string]int{}
-	for at, ch := range items {
-		if ch.shared() {
+	for _, ch := range items {
+		if ch.shared() || !changeable(ch) {
 			continue
 		}
 		round := 0
@@ -139,19 +143,19 @@ func (d *doctor) asTicked(s *firstRunState, items []*choice) ([]*choice, error) 
 		if round == len(rounds) {
 			rounds = append(rounds, nil)
 		}
-		rounds[round] = append(rounds[round], at)
+		rounds[round] = append(rounds[round], ch)
 	}
 	for _, round := range rounds {
 		trial := *s
 		trial.share = map[string]bool{}
 		maps.Copy(trial.share, s.share)
-		for _, at := range round {
+		for _, ch := range round {
 			for _, other := range s.choices.items {
-				if perTool(other.cand.it.Kind) && versionName(other) == versionName(items[at]) {
+				if perTool(other.cand.it.Kind) && versionName(other) == versionName(ch) {
 					trial.share[other.key] = false
 				}
 			}
-			trial.share[items[at].key] = true
+			trial.share[ch.key] = true
 		}
 		var decided *firstRunChoices
 		if err := d.quietly(func() (err error) {
@@ -160,9 +164,9 @@ func (d *doctor) asTicked(s *firstRunState, items []*choice) ([]*choice, error) 
 		}); err != nil {
 			return nil, err
 		}
-		for _, at := range round {
-			if found := slices.IndexFunc(decided.items, func(ch *choice) bool { return ch.key == items[at].key }); found >= 0 {
-				forms[at] = decided.items[found]
+		for _, ch := range round {
+			if found := slices.IndexFunc(decided.items, func(other *choice) bool { return other.key == ch.key }); found >= 0 {
+				forms[ch.key] = decided.items[found]
 			}
 		}
 	}
@@ -188,17 +192,17 @@ func onePerName(items []*choice, picked []int) []int {
 }
 
 func whereItGoes(ch *choice) string {
-	where := "all agents"
+	where := allAgents
 	if len(ch.unsupported) > 0 {
-		where = "all agents but " + agentList(ch.unsupported)
+		where = allAgentsBut + agentList(ch.unsupported)
 	}
 	switch own := keepingOwn(ch); len(own) {
 	case 0:
 		return where
 	case 1:
-		return where + "; " + agentList(own) + " keeps its own"
+		return where + ownSeparator + agentList(own) + keepsOwnOne
 	default:
-		return where + "; " + agentList(own) + " keep their own"
+		return where + ownSeparator + agentList(own) + keepOwnMany
 	}
 }
 

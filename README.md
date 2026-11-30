@@ -127,7 +127,7 @@ Ticked items go to every agent. Unticked ones stay where they are.
 space tick  a all  / filter  enter done  esc cancel
 ```
 
-Beside its name, a ticked item shows which agents have it and where it goes. An unticked one shows where it stays, and the text changes as you tick. The title counts the ticked items. Space ticks, `a` ticks or clears everything, `/` filters by name and Enter confirms.
+Beside its name, a ticked item shows which agents have it and where it goes. An unticked one shows where it stays, and the text changes as you tick. When a row is too long for the terminal, agent names become a count or are left out, so that where the item goes stays visible. The title counts the ticked items. Space ticks, `a` ticks or clears everything, `/` filters by name and Enter confirms.
 
 **Review the differences** shows the versions of each difference in boxes. Left and right choose which agent's version wins, and Enter moves on.
 

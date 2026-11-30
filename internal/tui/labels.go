@@ -3,6 +3,7 @@ package tui
 import (
 	"math"
 	"strings"
+	"unicode"
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -14,7 +15,7 @@ const (
 	detailGap   = 3
 	ellipsis    = "…"
 	uncut       = math.MaxInt32
-	firstMarker = ''
+	firstMarker = '\U00100000'
 )
 
 type option struct {
@@ -67,9 +68,9 @@ func parseOptions(raw []string, width int) []option {
 			lead += strings.Repeat(" ", column-lipgloss.Width(o.label)+detailGap)
 		}
 		if unticked[at] != "" {
-			head := shorten(lead, width-1)
+			head := shorten(withoutMarkers(lead), width-1)
 			room := width - lipgloss.Width(head)
-			live := &tickText{marker: firstMarker + rune(at), ticked: shorten(o.detail, room), unticked: shorten(unticked[at], room)}
+			live := &tickText{marker: firstMarker + rune(at), ticked: fitted(o.detail, room), unticked: fitted(unticked[at], room)}
 			parsed[at].live = live
 			parsed[at].key = head + string(live.marker)
 			continue
@@ -85,6 +86,25 @@ func parseOptions(raw []string, width int) []option {
 		parsed[at].key = key
 	}
 	return parsed
+}
+
+func fitted(detail string, room int) string {
+	forms := doctor.RowForms(detail)
+	for _, form := range forms {
+		if lipgloss.Width(form) <= room {
+			return form
+		}
+	}
+	return shorten(forms[len(forms)-1], room)
+}
+
+func withoutMarkers(text string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= firstMarker {
+			return unicode.ReplacementChar
+		}
+		return r
+	}, text)
 }
 
 func labelsOf(options []option, picked []int) string {

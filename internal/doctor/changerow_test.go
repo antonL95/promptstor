@@ -42,7 +42,11 @@ func listAndToggle(t *testing.T, d *doctor, s *firstRunState, kind library.Kind,
 	t.Helper()
 	p := &togglingPrompter{toggle: toggle}
 	d.p = p
-	if err := d.changeList(s, string(kind), choicesOfKind(s, kind)); err != nil {
+	forms, err := d.asTicked(s, s.choices.items)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.changeList(s, string(kind), choicesOfKind(s, kind), forms); err != nil {
 		t.Fatal(err)
 	}
 	if err := d.resettle(s); err != nil {
@@ -64,7 +68,7 @@ func TestChangeRowSaysFromWhereToWhere(t *testing.T) {
 	d := summaryDoctor(fiveAgentHome(t), p, Options{})
 	s := &firstRunState{choices: &firstRunChoices{primary: codex, tools: all, items: items}}
 
-	if err := d.changeList(s, "Rules", items); err != nil {
+	if err := d.changeList(s, "Rules", items, nil); err != nil {
 		t.Fatal(err)
 	}
 

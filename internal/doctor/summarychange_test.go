@@ -120,7 +120,7 @@ func TestChangeListThroughTheLinePrompterPutsWhereItGoesInParens(t *testing.T) {
 	d := summaryDoctor(fiveAgentHome(t), LinePrompter(strings.NewReader("\n"), &out, true, false), Options{})
 	s := &firstRunState{choices: &firstRunChoices{primary: adapter.Codex, tools: both, items: items}}
 
-	if err := d.changeList(s, "Rules", items); err != nil {
+	if err := d.changeList(s, "Rules", items, nil); err != nil {
 		t.Fatal(err)
 	}
 
