@@ -148,7 +148,10 @@ func renderSummary(c *firstRunChoices) string {
 	if v.Only != "" {
 		fmt.Fprintf(&out, "  %s\n", v.Only)
 	}
-	for _, row := range v.Rows {
+	for _, line := range flowLines(v) {
+		fmt.Fprintln(&out, line)
+	}
+	for _, row := range plainRows(c, v) {
 		fmt.Fprintf(&out, "  %-*s%s\n", summaryColumn, groupLabels[row.Group], row.Value)
 	}
 	for _, block := range [][]string{v.Notes, v.Also} {
@@ -156,11 +159,39 @@ func renderSummary(c *firstRunChoices) string {
 			continue
 		}
 		out.WriteString("\n")
-		for _, line := range block {
-			fmt.Fprintf(&out, "  %s\n", line)
-		}
+		writeIndented(&out, block)
 	}
 	return out.String()
+}
+
+func writeIndented(out *strings.Builder, lines []string) {
+	for _, line := range lines {
+		fmt.Fprintf(out, "  %s\n", line)
+	}
+}
+
+func flowLines(v SummaryView) []string {
+	if v.Lead == "" {
+		return nil
+	}
+	lines := append(noteLines(v.Lead), "")
+	for _, gains := range v.Gains {
+		lines = append(lines, noteLines(gains)...)
+	}
+	for at, line := range lines {
+		if line != "" {
+			lines[at] = "  " + line
+		}
+	}
+	return append(lines, "")
+}
+
+func plainRows(c *firstRunChoices, v SummaryView) []SummaryRow {
+	kept := countSummary(c).kept
+	if v.Lead == "" || kept.total() == 0 {
+		return v.Rows
+	}
+	return append([]SummaryRow{{Group: GroupKept, Value: kept.String()}}, v.Rows...)
 }
 
 func orNothing(s string) string {

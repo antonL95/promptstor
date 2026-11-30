@@ -56,9 +56,13 @@ func TestSummaryFitsOneTerminalPage(t *testing.T) {
 	c := crowdedChoices()
 	summary := renderSummary(c)
 
-	rows := len(wrap(strings.TrimRight(summary, "\n"), fallbackCols-1)) + len(summaryOptions(c)) + 1
+	flow := flowLines(summaryView(c))
+	rows := len(wrap(strings.TrimRight(summary, "\n"), fallbackCols-1)) - len(flow) + len(summaryOptions(c)) + 1
 	if rows > fallbackRows-1 {
-		t.Errorf("summary, options and hint take %d rows at %d columns, want at most %d:\n%s", rows, fallbackCols, fallbackRows-1, summary)
+		t.Errorf("summary without the flow, options and hint take %d rows at %d columns, want at most %d:\n%s", rows, fallbackCols, fallbackRows-1, summary)
+	}
+	if most := 2*len(c.tools) + 4; len(flow) == 0 || len(flow) > most {
+		t.Errorf("the flow takes %d rows, want 1 to %d:\n%s", len(flow), most, summary)
 	}
 	for _, tool := range fiveAgents {
 		if n := strings.Count(summary, "\n  "+agentName(tool)+":"); n > 1 {
@@ -238,7 +242,7 @@ func TestSummaryShowsItemsTheLibraryCannotStore(t *testing.T) {
 			rules++
 		}
 	}
-	if want := fmt.Sprintf("Share with every agent     %s,", counted(rules, "rule")); !strings.Contains(summary, want) || rules != 2 {
+	if want := fmt.Sprintf("\n  Gemini CLI   gains %s,", counted(rules, "rule")); !strings.Contains(summary, want) || rules != 2 {
 		t.Errorf("%d shared rules, summary:\n%s", rules, summary)
 	}
 }

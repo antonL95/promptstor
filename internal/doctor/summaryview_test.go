@@ -31,8 +31,25 @@ func TestSummaryViewMatchesRenderSummary(t *testing.T) {
 			for _, label := range groupLabels {
 				printed += strings.Count(summary, "\n  "+label+" ")
 			}
-			if len(v.Rows) != printed {
+			kept := countSummary(c).kept
+			unlisted := 0
+			if v.Lead != "" && kept.total() > 0 {
+				unlisted = 1
+				if !strings.Contains(summary, "\n  "+groupLabels[GroupKept]+" ") {
+					t.Errorf("the kept row is not printed:\n%s", summary)
+				}
+			}
+			if len(v.Rows)+unlisted != printed {
 				t.Errorf("%d rows, %d printed:\n%s", len(v.Rows), printed, summary)
+			}
+			if (v.Lead != "") != (len(c.tools) > 1) || len(v.Gains) != len(v.Grid.Agents) {
+				t.Errorf("lead %q, %d gains lines for %q", v.Lead, len(v.Gains), v.Grid.Agents)
+			}
+			unwrapped := strings.ReplaceAll(summary, "\n    ", " ")
+			for _, line := range slices.Concat([]string{v.Lead}, v.Gains) {
+				if line != "" && !strings.Contains(unwrapped, "\n  "+line+"\n") {
+					t.Errorf("flow line %q is not printed:\n%s", line, summary)
+				}
 			}
 			at := 0
 			for _, row := range v.Rows {

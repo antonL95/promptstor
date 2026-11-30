@@ -8,6 +8,9 @@ import (
 type SummaryView struct {
 	Title string
 	Only  string
+	Lead  string
+	Grid  AgentGrid
+	Gains []string
 	Rows  []SummaryRow
 	Notes []string
 	Also  []string
@@ -25,10 +28,18 @@ func summaryView(c *firstRunChoices) SummaryView {
 	if len(c.tools) == 1 {
 		v.Only = fmt.Sprintf("Only %s was found, so nothing is shared yet.", agentName(c.tools[0]))
 	} else {
-		row(GroupShared, orNothing(counts.shared.String()))
+		v.Grid = agentGrid(c)
 	}
-	if counts.kept.total() > 0 {
-		row(GroupKept, counts.kept.String())
+	if len(v.Grid.Kinds) > 0 {
+		v.Lead = fmt.Sprintf(leadFormat, agentName(c.primary))
+		v.Gains = gainsLines(c)
+	} else {
+		if v.Only == "" {
+			row(GroupShared, orNothing(counts.shared.String()))
+		}
+		if counts.kept.total() > 0 {
+			row(GroupKept, counts.kept.String())
+		}
 	}
 	if n := counts.different.total(); n > 0 {
 		row(GroupDifferent, fmt.Sprintf("%s, %s replaces the others", counted(n, "item"), winnerPhrase(c)))

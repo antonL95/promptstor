@@ -6,7 +6,13 @@ Its version wins when tools disagree.
   3) Gemini CLI (1 item)
 choose [1]: Here is what PromptStor will do:
 
-  Share with every agent     5 rules, 1 skill
+  Every agent gets everything shared. Where two disagree, Claude Code's version
+    is used.
+
+  Claude Code  gains 1 rule
+  Codex        gains 1 skill; cannot take 1 rule
+  Gemini CLI   gains 3 rules, 1 skill; cannot take 1 rule
+
   Keep with their agent      1 permission
   Different between agents   1 item, Claude Code's version replaces the others
   Left alone                 1 item in files managed elsewhere (symlinks)
