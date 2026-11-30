@@ -209,12 +209,12 @@ When nothing has drifted, the answer is **IN SYNC**. Otherwise it is **DRIFT**, 
  PromptStor  5 agents · library 0de2a87 · checked just now
 
   DRIFT    Since the last check
-╭─────────────────────────────────────────────────────────────────╮
-│  DECIDE    commit-style edited by hand in Claude Code           │
-│  DECIDE    no-curl-pipe: new deny, Codex needs your OK          │
-│   SYNC     3 files out of date · Claude Code, Codex, Gemini CLI │
-│   KNOWN    4 limits                                             │
-╰─────────────────────────────────────────────────────────────────╯
+╭─────────────────────────────────────────────────────────────────────────────╮
+│  DECIDE    commit-style edited by hand in Claude Code                       │
+│  DECIDE    no-curl-pipe: new deny, Codex needs your OK                      │
+│   SYNC     2 files out of date · Codex · 1 file blocked by an open decision │
+│   KNOWN    4 limits                                                         │
+╰─────────────────────────────────────────────────────────────────────────────╯
 
 Known limits (these stay until your setup changes)
   ! Antigravity  can't use 19 rules      Gemini CLI's memory file is a symlink
@@ -225,7 +225,7 @@ Known limits (these stay until your setup changes)
                                          ~/.config/opencode/opencode.json
 
 ▌ Decide the 2 things
-  Sync the 3 files now, decide later
+  Sync the 2 files now, decide later
   Show what would change
   Cancel
 
@@ -263,15 +263,15 @@ The choices say who gets your edit. Other questions, such as a new deny, are ans
 
 ### Sync
 
-Before it writes, PromptStor lists the files and what each one gets.
+Before it writes, PromptStor lists the files and what each one gets. The screen below follows **Decide**, after you chose to put the library version back, so the Claude Code file is now part of the sync.
 
 ```
 Ready to sync 3 files · backed up first · undo with one command
-╭─────────────┬─────────────────────────┬────────────────╮
-│ Claude Code │ ~/.claude/CLAUDE.md     │ 1 rule updated │
-│ Codex       │ ~/.codex/AGENTS.md      │ 1 rule updated │
-│ Gemini CLI  │ ~/.gemini/settings.json │ +1 deny        │
-╰─────────────┴─────────────────────────┴────────────────╯
+╭─────────────┬──────────────────────┬────────────────────╮
+│ Claude Code │ ~/.claude/CLAUDE.md  │ 1 rule updated     │
+│ Codex       │ ~/.codex/AGENTS.md   │ 1 rule updated     │
+│ Codex       │ ~/.codex/config.toml │ 1 MCP server added │
+╰─────────────┴──────────────────────┴────────────────────╯
 
 ▌ Sync
   Show the diffs
@@ -287,12 +287,11 @@ After writing, PromptStor says what it did and how to undo it.
 ```
 ✓ Synced 3 files. Every agent matches the library again.
     UNDO    promptstor restore 20261130T154200Z-1a2b
-  Note: Codex skips changed hooks until you trust them again in /hooks.
 ```
 
-The second sentence appears only when a new check finds no drift. **Sync the 3 files now, decide later** writes everything else and leaves a file with an undecided hand edit exactly as it is. The exit code stays 1 while a hand edit is unresolved.
+The second sentence appears only when a new check finds no drift. Notes follow when they apply, for example that Codex hooks need your trust again. **Sync the N files now, decide later** writes everything else and leaves a file with an undecided hand edit exactly as it is. The exit code stays 1 while a hand edit is unresolved.
 
-With `--yes` there are no menus and each question gets its default answer. A deny is not acknowledged and a runtime grant is not added. A copy that PromptStor made and that overrides another version is removed. While a hand edit is unresolved, nothing is written. Otherwise PromptStor prints the list of files and syncs them. `--dry-run` shows the report and writes nothing.
+With `--yes` there are no menus and each question gets its default answer. A deny is not acknowledged and a runtime grant is not added. A copy that PromptStor made and that overrides another version is removed. While a hand edit is unresolved, nothing is written. Otherwise PromptStor prints the list of files and syncs them. When there is nothing to write, it says why instead. `--dry-run` shows the report and writes nothing.
 
 ## Day to day
 
