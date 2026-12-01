@@ -46,6 +46,7 @@ func newDoctorCommand(d Deps) *cobra.Command {
 			}
 			opt.Notifier = notify.Desktop{Run: d.run}
 			opt.Reconfigure = d.engineFor
+			opt.Stderr = cmd.ErrOrStderr()
 			p := d.prompter(cmd.InOrStdin(), cmd.OutOrStdout(), opt)
 			code, err := doctor.Run(e, p, cmd.OutOrStdout(), opt)
 			if errors.Is(err, doctor.ErrCancelled) {

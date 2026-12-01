@@ -45,10 +45,7 @@ func (d *doctor) record(r drift.Report) error {
 
 func (d *doctor) render(r drift.Report) error {
 	if d.opt.JSON {
-		if d.w.err != nil {
-			return d.w.done()
-		}
-		return drift.RenderJSON(d.w.w, r)
+		return drift.RenderJSON(d.document, r)
 	}
 	if d.w.err == nil {
 		drift.RenderText(d.w.w, r)

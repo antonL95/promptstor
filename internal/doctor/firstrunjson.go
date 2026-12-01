@@ -69,7 +69,6 @@ func (d *doctor) firstRunJSON() (int, error) {
 	if !d.opt.Yes && !d.opt.DryRun {
 		return 2, errJSONNeedsYes
 	}
-	out := d.w.w
 	d.w = &writer{w: io.Discard}
 	s := &firstRunState{}
 	code, err := d.firstRun(s)
@@ -84,7 +83,7 @@ func (d *doctor) firstRunJSON() (int, error) {
 	if err != nil {
 		return 2, undoable(s.snapshot, fmt.Errorf("encode doctor report: %w", err))
 	}
-	if _, err := out.Write(append(data, '\n')); err != nil {
+	if _, err := d.document.Write(append(data, '\n')); err != nil {
 		return 2, undoable(s.snapshot, fmt.Errorf("write doctor report: %w", err))
 	}
 	return code, nil

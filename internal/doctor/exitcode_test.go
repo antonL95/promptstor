@@ -2,6 +2,7 @@ package doctor_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -154,14 +155,18 @@ func TestAFailedCheckAfterAJSONSyncExitsOne(t *testing.T) {
 	e.Now = onceSnapshotted(t, env, e.Now, func() {
 		write(t, filepath.Join(env.LibraryDir(), "rules", "broken.md"), "---\npromptstor: [\n---\n")
 	})
-	var out bytes.Buffer
+	var out, messages bytes.Buffer
 
-	code, err := doctor.Run(e, yesPrompter(), &out, doctor.Options{JSON: true, Yes: true})
+	code, err := doctor.Run(e, yesPrompter(), &out, doctor.Options{JSON: true, Yes: true, Stderr: &messages})
 
 	if err != nil || code != 1 {
-		t.Fatalf("exit %d, err %v:\n%s", code, err, out.String())
+		t.Fatalf("exit %d, err %v:\n%s%s", code, err, out.String(), messages.String())
 	}
-	if !strings.Contains(out.String(), "could not check the result: ") {
-		t.Errorf("output:\n%s", out.String())
+	var doc map[string]any
+	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+		t.Errorf("stdout is not one JSON document: %v\n%s", err, out.String())
+	}
+	if !strings.Contains(messages.String(), "could not check the result: ") {
+		t.Errorf("messages:\n%s", messages.String())
 	}
 }

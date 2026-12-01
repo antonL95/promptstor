@@ -40,14 +40,16 @@ type Options struct {
 	Project                          string
 	Notifier                         Notifier
 	Reconfigure                      func(config.Config) (engine.Engine, error)
+	Stderr                           io.Writer
 }
 
 type doctor struct {
-	e     engine.Engine
-	p     Prompter
-	w     *writer
-	opt   Options
-	quiet bool
+	e        engine.Engine
+	p        Prompter
+	w        *writer
+	document io.Writer
+	opt      Options
+	quiet    bool
 
 	heldWarnings *[]func()
 }
@@ -76,7 +78,10 @@ func displayText(home, text string) string {
 func (d *doctor) path(p string) string { return displayPath(d.e.Env.Home, p) }
 
 func Run(e engine.Engine, p Prompter, out io.Writer, opt Options) (int, error) {
-	d := &doctor{e: e, p: p, w: &writer{w: out}, opt: opt}
+	d := &doctor{e: e, p: p, w: &writer{w: out}, document: out, opt: opt}
+	if opt.JSON {
+		d.w = &writer{w: cmp.Or(opt.Stderr, io.Discard)}
+	}
 	if opt.Check {
 		return d.check()
 	}
