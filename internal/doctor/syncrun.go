@@ -80,24 +80,24 @@ func (d *doctor) askReady(view SyncView) (int, error) {
 	return d.p.Select(questionReady, readyOptions, 0)
 }
 
-func (d *doctor) syncUnattended(r drift.Report, s staged, choices map[drift.Finding]string) error {
+func (d *doctor) syncUnattended(r drift.Report, s staged, choices map[drift.Finding]string) (bool, error) {
 	source, err := d.driftSource(s.kept)
 	if err != nil {
-		return err
+		return false, err
 	}
 	planned, err := d.stagedPlan(s)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if s.empty() && filesToWrite(planned.Changes) == 0 && !slices.ContainsFunc(planned.Changes, onlyRecords) {
 		st := &reviewState{report: r, source: source, staged: s, choices: choices}
 		d.w.printf("%s", st.closing(driftView(r, source).Rows))
-		return nil
+		return r.Clean(), nil
 	}
 	source.changes, source.hidden = planned.Changes, planned.Hidden
 	view, err := d.readyView(source, s, planned)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if len(view.Files) > 0 {
 		d.w.printf("\n%s", renderSync(view))
@@ -105,32 +105,36 @@ func (d *doctor) syncUnattended(r drift.Report, s staged, choices map[drift.Find
 	return d.applyStaged(s)
 }
 
-func (d *doctor) applyStaged(s staged) error {
+func (d *doctor) applyStaged(s staged) (bool, error) {
 	if err := d.commit(s); err != nil {
-		return err
+		return false, err
 	}
 	e := d.engineWith(s)
 	p, err := e.Plan(d.opt.Project, plan.Options{})
 	if err != nil {
-		return err
+		return false, err
 	}
 	if d.opt.JSON {
-		return d.applyPrinted(e, p)
+		return false, d.applyPrinted(e, p)
 	}
 	notes := ReplacedOriginals(e, p)
 	result, synced, err := e.Sync(d.opt.Project, plan.Options{})
 	if err != nil {
-		return undoable(result.SnapshotID, err)
+		return false, undoable(result.SnapshotID, err)
 	}
 	if changedCodexHooks(synced) {
 		notes = append(notes, noteCodexHooksLine)
 	}
-	clean, checkErr := d.matchesLibrary(s)
+	inSync, checkErr := d.matchesLibrary(s)
 	if checkErr != nil {
-		notes = append(notes, fmt.Sprintf(noteNotChecked, displayText(d.e.Env.Home, checkErr.Error())))
+		notes = append(notes, d.notChecked(checkErr))
 	}
-	d.showSynced(SyncedView{Count: len(result.Written), AllInSync: clean, Snapshot: result.SnapshotID, Notes: notes})
-	return nil
+	d.showSynced(SyncedView{Count: len(result.Written), AllInSync: inSync, Snapshot: result.SnapshotID, Notes: notes})
+	return inSync, nil
+}
+
+func (d *doctor) notChecked(err error) string {
+	return fmt.Sprintf(noteNotChecked, displayText(d.e.Env.Home, err.Error()))
 }
 
 func (d *doctor) applyPrinted(e engine.Engine, p engine.Plan) error {

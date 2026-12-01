@@ -45,8 +45,8 @@ func TestReadyComesBeforeAnythingIsWritten(t *testing.T) {
 
 	out, code := run(t, env, m, doctor.Options{})
 
-	if code != 0 || testenv.TreeHash(t, env.Home) != before {
-		t.Errorf("exit %d, want 0 and nothing written:\n%s", code, out)
+	if code != 1 || testenv.TreeHash(t, env.Home) != before {
+		t.Errorf("exit %d, want 1 and nothing written:\n%s", code, out)
 	}
 	if len(m.readyShown) != 1 || !slices.Equal(m.readyShown[0], []string{syncIt, showDiffs, cancel}) {
 		t.Errorf("ready menus %q", m.readyShown)
@@ -160,7 +160,7 @@ func TestTheUndoLineNamesTheSnapshotThatWasTaken(t *testing.T) {
 	}
 }
 
-func TestAFailedCheckAfterSyncingIsNotAFailedRun(t *testing.T) {
+func TestAFailedCheckAfterSyncingExitsOneWithoutAnError(t *testing.T) {
 	env := pendingHome(t)
 	e := newEngine(t, env)
 	e.Now = onceSnapshotted(t, env, e.Now, func() {
@@ -170,7 +170,7 @@ func TestAFailedCheckAfterSyncingIsNotAFailedRun(t *testing.T) {
 
 	code, err := doctor.Run(e, picking(nil, "Sync "), &out, doctor.Options{})
 
-	if err != nil || code != 0 {
+	if err != nil || code != 1 {
 		t.Fatalf("exit %d, err %v:\n%s", code, err, out.String())
 	}
 	printed := out.String()
@@ -192,7 +192,7 @@ func TestYesWithNothingToWriteClosesLikeTheMenuDoes(t *testing.T) {
 
 	out, code := run(t, env, yesPrompter(), doctor.Options{Yes: true})
 
-	if code != 0 || !strings.HasSuffix(out, "\nNothing synced. 1 deny still needs your OK.\n") || strings.Contains(out, "✓") {
+	if code != 1 || !strings.HasSuffix(out, "\nNothing synced. 1 deny still needs your OK.\n") || strings.Contains(out, "✓") {
 		t.Errorf("exit %d:\n%s", code, out)
 	}
 	if testenv.TreeHash(t, env.Home) != before {
@@ -244,7 +244,7 @@ func TestDeclinedAckWithNothingElseSaysWhatStillNeedsYou(t *testing.T) {
 
 	out, code := run(t, env, m, doctor.Options{})
 
-	if code != 0 || !strings.HasSuffix(out, "\nNothing synced. 1 deny still needs your OK.\n") || strings.Contains(out, "Nothing to do.") {
+	if code != 1 || !strings.HasSuffix(out, "\nNothing synced. 1 deny still needs your OK.\n") || strings.Contains(out, "Nothing to do.") {
 		t.Errorf("exit %d, menus %q:\n%s", code, m.shown, out)
 	}
 	if testenv.TreeHash(t, env.Home) != before {

@@ -162,7 +162,7 @@ func fixByHandHome(t *testing.T) paths.Env {
 	return env
 }
 
-func TestFixByHandNeverChangesTheExitCode(t *testing.T) {
+func TestFixByHandKeepsTheExitCodeAtOne(t *testing.T) {
 	yes := func() doctor.Prompter { return doctor.LinePrompter(strings.NewReader(""), io.Discard, false, true) }
 	picks := func(p ...string) func() doctor.Prompter {
 		return func() doctor.Prompter { return picking(nil, p...) }
@@ -190,8 +190,8 @@ func TestFixByHandNeverChangesTheExitCode(t *testing.T) {
 
 			out, code := run(t, env, c.prompter(), c.opt)
 
-			if code != 0 {
-				t.Errorf("exit %d, want 0:\n%s", code, out)
+			if code != 1 {
+				t.Errorf("exit %d, want 1:\n%s", code, out)
 			}
 			if !strings.Contains(out, "Fix by hand") {
 				t.Errorf("setup: nothing to fix by hand:\n%s", out)
@@ -238,7 +238,7 @@ func TestSaveCoversChangesThatOnlyUpdateTheRecords(t *testing.T) {
 
 	out, code := run(t, env, m, doctor.Options{})
 
-	if code != 0 || !recorded() || read(t, codexMD(env)) != codex {
+	if code != 1 || !recorded() || read(t, codexMD(env)) != codex {
 		t.Errorf("exit %d, recorded %v, menus %q:\n%s", code, recorded(), m.shown, out)
 	}
 	if len(m.readyShown) != 0 || !strings.HasSuffix(out, "\n✓ No agent files changed.\n") {
@@ -268,8 +268,8 @@ func TestReviewOnlyFixByHandHasNoMenu(t *testing.T) {
 
 	out, code := run(t, env, m, doctor.Options{})
 
-	if code != 0 || len(m.asked) != 0 {
-		t.Errorf("exit %d, asked %q, want 0 and no question:\n%s", code, m.asked, out)
+	if code != 1 || len(m.asked) != 0 {
+		t.Errorf("exit %d, asked %q, want 1 and no question:\n%s", code, m.asked, out)
 	}
 	if !strings.Contains(out, "Fix by hand") || !strings.HasSuffix(out, "\nNothing PromptStor can do here; fix these by hand.\n") {
 		t.Errorf("output:\n%s", out)
@@ -318,7 +318,7 @@ func TestReviewCancelWritesNothing(t *testing.T) {
 		code  int
 	}{
 		"at once":        {picks: []string{cancel}, code: 1},
-		"after deciding": {picks: []string{"Decide ", cancel}, code: 0},
+		"after deciding": {picks: []string{"Decide ", cancel}, code: 1},
 		"after showing":  {picks: []string{showChanges, cancel}, code: 1},
 	}
 	for name, c := range cases {

@@ -78,26 +78,39 @@ func (d *doctor) reviewInOrder(r drift.Report, kept policy.KeptCopies) (int, err
 	if err := d.saveKept(s); err != nil {
 		return 0, err
 	}
+	unwritten := d.exitCode(r.Clean(), s.unresolved)
 	if s.unresolved > 0 {
 		d.printHeld(s.unresolved, closingHeldOne, closingHeld)
-		return 1, nil
+		return unwritten, nil
 	}
 	if r.Clean() && s.empty() {
 		d.w.printf(closingNothing)
-		return 0, nil
+		return unwritten, nil
 	}
 	if d.opt.DryRun {
 		d.w.printf(noteDryRun)
-		return 0, nil
+		return unwritten, nil
 	}
 	if d.opt.Yes && !d.opt.JSON {
-		return 0, d.syncUnattended(r, s, choices)
+		inSync, err := d.syncUnattended(r, s, choices)
+		return d.exitCode(inSync, s.unresolved), err
 	}
 	ok, err := d.p.Confirm(questionSync, d.opt.Yes)
 	if err != nil || !ok {
-		return 0, err
+		return unwritten, err
 	}
-	return 0, d.applyStaged(s)
+	inSync, err := d.applyStaged(s)
+	return d.exitCode(inSync, s.unresolved), err
+}
+
+func (d *doctor) exitCode(inSync bool, unresolved int) int {
+	if d.opt.JSON {
+		inSync = unresolved == 0
+	}
+	if inSync {
+		return 0
+	}
+	return 1
 }
 
 func (d *doctor) saveKept(s staged) error {

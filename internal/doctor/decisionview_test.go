@@ -543,7 +543,7 @@ func TestHeldHandEditStillAsks(t *testing.T) {
 
 		code, err := doctor.Run(newEngine(t, env), p, p.out, doctor.Options{})
 
-		if err != nil || code != 0 {
+		if err != nil || code != 1 {
 			t.Fatalf("exit %d, error %v:\n%s", code, err, p.out.String())
 		}
 		rows := p.drifts[len(p.drifts)-1].Rows
@@ -622,7 +622,7 @@ func TestRecordsOnlyMenuSaysNoFilesChange(t *testing.T) {
 
 	out, code := run(t, env, m, doctor.Options{})
 
-	if code != 0 || !recorded() || read(t, codexMD(env)) != codex || slices.Contains(m.shown[0], "Save my choices") {
+	if code != 1 || !recorded() || read(t, codexMD(env)) != codex || slices.Contains(m.shown[0], "Save my choices") {
 		t.Errorf("exit %d, recorded %v, menus %q:\n%s", code, recorded(), m.shown, out)
 	}
 }

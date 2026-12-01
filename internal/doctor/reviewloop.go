@@ -97,13 +97,6 @@ func (st *reviewState) heldEdits() int {
 	return held
 }
 
-func (st *reviewState) exitCode() int {
-	if st.heldEdits() > 0 {
-		return 1
-	}
-	return 0
-}
-
 func (st *reviewState) unrecorded(changes []plan.FileChange) bool {
 	return !st.report.Clean() && slices.ContainsFunc(changes, onlyRecords)
 }
@@ -165,12 +158,14 @@ func (d *doctor) reviewLoop(r drift.Report, kept policy.KeptCopies) (int, error)
 		case reviewSync:
 			var confirmed bool
 			if confirmed, err = d.confirmSync(st, planned); confirmed {
-				return d.finishReview(st, d.syncStaged(st.staged))
+				inSync, err := d.syncStaged(st.staged)
+				return d.finishReview(st, inSync, err)
 			}
 		case reviewSave:
-			return d.finishReview(st, d.saveChoices(st.staged, st.unrecorded(planned.Changes)))
+			inSync, err := d.saveChoices(st.staged, st.unrecorded(planned.Changes))
+			return d.finishReview(st, inSync, err)
 		case reviewCancel:
-			return st.exitCode(), nil
+			return d.exitCode(st.report.Clean(), st.staged.unresolved), nil
 		}
 		if err != nil {
 			return 0, err
@@ -229,7 +224,7 @@ func (d *doctor) closeReview(view DriftView, st *reviewState, actionable bool) (
 	} else {
 		d.w.printf("%s", st.closing(view.Rows))
 	}
-	return st.exitCode(), nil
+	return d.exitCode(st.report.Clean(), st.staged.unresolved), nil
 }
 
 func (st *reviewState) closing(rows []DriftRow) string {
@@ -246,14 +241,14 @@ func (st *reviewState) closing(rows []DriftRow) string {
 	return cmp.Or(closing, closingNothing)
 }
 
-func (d *doctor) finishReview(st *reviewState, err error) (int, error) {
+func (d *doctor) finishReview(st *reviewState, inSync bool, err error) (int, error) {
 	if err != nil {
 		return 0, err
 	}
 	if held := st.heldEdits(); held > 0 {
 		d.printHeld(held, closingWaitOne, closingWait)
 	}
-	return st.exitCode(), nil
+	return d.exitCode(inSync, st.staged.unresolved), nil
 }
 
 func (d *doctor) printHeld(held int, one, many string) {
@@ -329,20 +324,24 @@ func handEditChoice(f drift.Finding, before, after staged) string {
 	return cmp.Or(after.replaceLabel, handOverwrite)
 }
 
-func (d *doctor) syncStaged(s staged) error {
+func (d *doctor) syncStaged(s staged) (bool, error) {
 	if err := d.saveKept(s); err != nil {
-		return err
+		return false, err
 	}
 	return d.applyStaged(s)
 }
 
-func (d *doctor) saveChoices(s staged, unrecorded bool) error {
+func (d *doctor) saveChoices(s staged, unrecorded bool) (bool, error) {
 	if !s.empty() || unrecorded {
 		return d.syncStaged(s)
 	}
 	if err := d.saveKept(s); err != nil {
-		return err
+		return false, err
 	}
 	d.w.printf(closingSaved)
-	return nil
+	inSync, err := d.matchesLibrary(s)
+	if err != nil {
+		d.w.printf("%s\n", d.notChecked(err))
+	}
+	return inSync, nil
 }
