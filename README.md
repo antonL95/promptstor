@@ -203,7 +203,7 @@ After the first run, `promptstor doctor` compares every agent with the library. 
 promptstor doctor
 ```
 
-Exit code 0 means everything is in sync when the run ends, 1 means something still needs you, 2 is an error, 130 is a cancel with Ctrl+C or Esc. Code 0 means that `promptstor doctor --check` run right afterwards would report no drift, so **Cancel** in a menu and `--dry-run` exit 1 while there is drift. A run that cannot check the result after writing also exits 1. The one exception is `--json` without `--check`, which exits 1 only for an unresolved hand edit.
+Exit code 0 means everything is in sync when the run ends, 1 means something still needs you, 2 is an error, 130 is a cancel with Ctrl+C or Esc. Code 0 means that `promptstor doctor --check` run right afterwards would report no drift, so **Cancel** in a menu and `--dry-run` exit 1 while there is drift. A run that cannot check the result after writing also exits 1.
 
 When nothing has drifted, the answer is **IN SYNC**. Otherwise it is **DRIFT**, with a row for each thing that happened since the last check.
 

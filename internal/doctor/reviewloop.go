@@ -165,7 +165,7 @@ func (d *doctor) reviewLoop(r drift.Report, kept policy.KeptCopies) (int, error)
 			inSync, err := d.saveChoices(st.staged, st.unrecorded(planned.Changes))
 			return d.finishReview(st, inSync, err)
 		case reviewCancel:
-			return d.exitCode(st.report.Clean(), st.staged.unresolved), nil
+			return exitCode(st.report.Clean()), nil
 		}
 		if err != nil {
 			return 0, err
@@ -224,7 +224,7 @@ func (d *doctor) closeReview(view DriftView, st *reviewState, actionable bool) (
 	} else {
 		d.w.printf("%s", st.closing(view.Rows))
 	}
-	return d.exitCode(st.report.Clean(), st.staged.unresolved), nil
+	return exitCode(st.report.Clean()), nil
 }
 
 func (st *reviewState) closing(rows []DriftRow) string {
@@ -248,7 +248,7 @@ func (d *doctor) finishReview(st *reviewState, inSync bool, err error) (int, err
 	if held := st.heldEdits(); held > 0 {
 		d.printHeld(held, closingWaitOne, closingWait)
 	}
-	return d.exitCode(inSync, st.staged.unresolved), nil
+	return exitCode(inSync), nil
 }
 
 func (d *doctor) printHeld(held int, one, many string) {

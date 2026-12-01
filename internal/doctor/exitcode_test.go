@@ -2,7 +2,6 @@ package doctor_test
 
 import (
 	"bytes"
-	"io"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -114,24 +113,55 @@ func TestAFailedCheckAfterSavingExitsOne(t *testing.T) {
 	}
 }
 
-func TestJSONReviewKeepsItsExitCodes(t *testing.T) {
+func TestJSONReviewExitCodeSaysWhetherCheckWouldBeClean(t *testing.T) {
+	inSync := func(t *testing.T) paths.Env {
+		env := fixtureHome(t)
+		firstRun(t, env)
+		return env
+	}
 	for name, c := range map[string]struct {
 		home func(*testing.T) paths.Env
 		opt  doctor.Options
 		code int
 	}{
-		"dry run with drift": {home: pendingHome, opt: doctor.Options{JSON: true, DryRun: true}, code: 0},
-		"declined ack":       {home: deniedHome, opt: doctor.Options{JSON: true, Yes: true}, code: 0},
-		"unresolved edit":    {home: driftedHome, opt: doctor.Options{JSON: true, Yes: true}, code: 1},
+		"nothing to do":              {home: inSync, opt: doctor.Options{JSON: true, Yes: true}, code: 0},
+		"dry run with drift":         {home: pendingHome, opt: doctor.Options{JSON: true, DryRun: true}, code: 1},
+		"drift without yes":          {home: pendingHome, opt: doctor.Options{JSON: true}, code: 1},
+		"declined ack":               {home: deniedHome, opt: doctor.Options{JSON: true, Yes: true}, code: 1},
+		"unresolved edit":            {home: driftedHome, opt: doctor.Options{JSON: true, Yes: true}, code: 1},
+		"sync that leaves all clean": {home: pendingHome, opt: doctor.Options{JSON: true, Yes: true}, code: 0},
+		"sync beside a fix by hand":  {home: fixByHandWithPending, opt: doctor.Options{JSON: true, Yes: true}, code: 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			env := c.home(t)
 
-			out, code := run(t, env, doctor.LinePrompter(strings.NewReader(""), io.Discard, false, true), c.opt)
+			out, code := run(t, env, yesPrompter(), c.opt)
 
 			if code != c.code {
 				t.Errorf("exit %d, want %d:\n%s", code, c.code, out)
 			}
+			check, checked := run(t, env, &script{}, doctor.Options{Check: true, DryRun: true})
+			if checked != c.code {
+				t.Errorf("doctor --check right after exits %d, want %d:\n%s", checked, c.code, check)
+			}
 		})
+	}
+}
+
+func TestAFailedCheckAfterAJSONSyncExitsOne(t *testing.T) {
+	env := pendingHome(t)
+	e := newEngine(t, env)
+	e.Now = onceSnapshotted(t, env, e.Now, func() {
+		write(t, filepath.Join(env.LibraryDir(), "rules", "broken.md"), "---\npromptstor: [\n---\n")
+	})
+	var out bytes.Buffer
+
+	code, err := doctor.Run(e, yesPrompter(), &out, doctor.Options{JSON: true, Yes: true})
+
+	if err != nil || code != 1 {
+		t.Fatalf("exit %d, err %v:\n%s", code, err, out.String())
+	}
+	if !strings.Contains(out.String(), "could not check the result: ") {
+		t.Errorf("output:\n%s", out.String())
 	}
 }

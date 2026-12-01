@@ -115,7 +115,7 @@ func (d *doctor) applyStaged(s staged) (bool, error) {
 		return false, err
 	}
 	if d.opt.JSON {
-		return false, d.applyPrinted(e, p)
+		return d.applyJSON(e, p, s)
 	}
 	notes := ReplacedOriginals(e, p)
 	result, synced, err := e.Sync(d.opt.Project, plan.Options{})
@@ -135,6 +135,17 @@ func (d *doctor) applyStaged(s staged) (bool, error) {
 
 func (d *doctor) notChecked(err error) string {
 	return fmt.Sprintf(noteNotChecked, displayText(d.e.Env.Home, err.Error()))
+}
+
+func (d *doctor) applyJSON(e engine.Engine, p engine.Plan, s staged) (bool, error) {
+	if err := d.applyPrinted(e, p); err != nil {
+		return false, err
+	}
+	inSync, err := d.matchesLibrary(s)
+	if err != nil {
+		d.w.printf("%s\n", d.notChecked(err))
+	}
+	return inSync, nil
 }
 
 func (d *doctor) applyPrinted(e engine.Engine, p engine.Plan) error {
