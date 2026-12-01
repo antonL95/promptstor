@@ -203,6 +203,8 @@ After the first run, `promptstor doctor` compares every agent with the library. 
 promptstor doctor
 ```
 
+Exit code 0 means everything is in sync when the run ends, 1 means something still needs you, 2 is an error, 130 is a cancel with Ctrl+C or Esc. Code 0 means that `promptstor doctor --check` run right afterwards would report no drift, so **Cancel** in a menu and `--dry-run` exit 1 while there is drift. A run that cannot check the result after writing also exits 1. The one exception is `--json` without `--check`, which exits 1 only for an unresolved hand edit.
+
 When nothing has drifted, the answer is **IN SYNC**. Otherwise it is **DRIFT**, with a row for each thing that happened since the last check.
 
 ```
@@ -289,7 +291,7 @@ After writing, PromptStor says what it did and how to undo it.
     UNDO    promptstor restore 20261130T154200Z-1a2b
 ```
 
-The second sentence appears only when a new check finds no drift. Notes follow when they apply, for example that Codex hooks need your trust again. **Sync the N files now, decide later** writes everything else and leaves a file with an undecided hand edit exactly as it is. The exit code stays 1 while a hand edit is unresolved.
+The second sentence appears only when a new check finds no drift. Notes follow when they apply, for example that Codex hooks need your trust again. **Sync the N files now, decide later** writes everything else and leaves a file with an undecided hand edit exactly as it is, so that run exits 1.
 
 With `--yes` there are no menus and each question gets its default answer. A deny is not acknowledged and a runtime grant is not added. A copy that PromptStor made and that overrides another version is removed. While a hand edit is unresolved, nothing is written. Otherwise PromptStor prints the list of files and syncs them. When there is nothing to write, it says why instead. `--dry-run` shows the report and writes nothing.
 
