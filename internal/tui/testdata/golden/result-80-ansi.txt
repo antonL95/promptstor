@@ -1,0 +1,20 @@
+
+[1;38;2;2;191;135m✓ Your agents now share one setup[m
+
+[38;5;243m├─[m [38;2;2;191;135m✓[m [1mClaude Code[m  19 rules · 16 skills · 1 deny  [48;2;247;128;226m [m[1;38;2;255;253;245;48;2;247;128;226mPRIMARY[m[48;2;247;128;226m [m
+[38;5;243m├─[m [38;2;2;191;135m✓[m [1mCodex[m        19 rules · 16 skills · 1 deny
+[38;5;243m├─[m [38;2;2;191;135m✓[m [1mGemini CLI[m   [38;5;243mvia ~/.gemini/promptstor.md[m
+[38;5;243m├─[m [38;2;2;191;135m✓[m [1mopencode[m     [38;5;243mvia ~/.config/opencode/promptstor.md[m
+[38;5;243m└─[m [38;2;245;196;81m![m [1mAntigravity[m  15 of 19 rules, 16 skills and 1 deny[38;5;243m · relies on Gemini CLI's[m
+[38;5;243m [m                 [38;5;243mmemory file, which is behind a symlink and cannot be written[m
+
+[48;2;2;191;135m [m[1;38;2;26;26;31;48;2;2;191;135mTRY IT[m[48;2;2;191;135m  [m ask Gemini CLI about your "General" rules
+[48;5;243m  [m[1;38;2;255;253;245;48;5;243mUNDO[m[48;5;243m   [m promptstor restore 20261129T034149Z-2a0c
+[48;5;243m [m[1;38;2;255;253;245;48;5;243mDETAILS[m[48;5;243m [m promptstor status
+
+[1mNeeds you, run promptstor doctor[m
+[38;2;237;86;122m●[m ~/.codex/config.toml is blocked (shared file conflict: two owners)
+[38;2;237;86;122m●[m Claude Code: Reviews in ~/.claude/CLAUDE.md: PromptStor's part of this file
+  is still there
+
+Note: Codex skips changed hooks until you trust them again in /hooks.

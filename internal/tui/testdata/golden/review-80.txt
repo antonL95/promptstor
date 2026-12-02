@@ -1,0 +1,9 @@
+Difference 1 of 2  rule General
+╭──────────────────────╮ ╭──────────────────────╮
+│ Claude Code  primary │ │ Codex                │
+│ Try to be neutral.   │ │ We're equals.        │
+╰──────────────────────╯ ╰──────────────────────╯
+
+‹ Use Claude Code's version ›
+
+←→ choose  enter next  esc cancel

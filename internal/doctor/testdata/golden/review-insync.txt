@@ -1,0 +1,8 @@
+In sync. Every agent matches the library.
+
+Known limits (these stay until your setup changes):
+  · Claude Code                    <laravel-boost-guidelines> block; Boost regenerates it
+  ! Codex        can't use 1 rule  Codex has no scoped rules
+  ! Gemini CLI   can't use 1 rule  Gemini CLI has no scoped rules
+
+Nothing to do.

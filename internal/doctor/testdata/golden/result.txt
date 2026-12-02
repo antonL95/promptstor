@@ -1,0 +1,13 @@
+Done. Claude Code and Codex now share 1 rule, 1 skill and 1 deny.
+
+Gemini CLI gets 1 skill, not the rules and denies: add
+  "~/.gemini/promptstor.md" to context.fileName in ~/.gemini/settings.json.
+Claude Code gets the shared rules from ~/.claude/rules/promptstor.md, because
+  ~/.claude/CLAUDE.md is a symlink.
+
+Try it: ask Codex about your "Reviews" rules
+Undo everything: promptstor restore 20261129T100000Z-0001
+Details: promptstor status
+
+Needs you, run promptstor doctor:
+  Gemini CLI: rm -rf: deny commands cannot be expressed

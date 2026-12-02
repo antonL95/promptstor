@@ -39,7 +39,7 @@ CI runs `go vet`, `go test` and golangci-lint on GitHub hosted runners (`ubuntu-
 
 - Go 1.27, `CGO_ENABLED=0`, one static binary. darwin and linux are fully supported, windows is best effort.
 - **No code comments.** No `//` prose, no doc comments, no section banners, no TODO or FIXME, no commented out code. If code needs a comment, rename it or split it. The only allowed comments are tool directives: `//go:build`, `//go:generate`, `//go:embed`, `//nolint:<linter>` naming a specific linter, and generated code markers. `internal/archguard` enforces this.
-- Standard library first. The allowed dependencies are cobra, `tailscale/hujson`, `go.yaml.in/yaml/v3`, `pelletier/go-toml/v2` (reading only) and `modelcontextprotocol/go-sdk`. Adding any other dependency needs a reason in the commit message.
+- Standard library first. The allowed dependencies are cobra, `tailscale/hujson`, `go.yaml.in/yaml/v3`, `pelletier/go-toml/v2` (reading only), `modelcontextprotocol/go-sdk`, and for the terminal screens `charm.land/huh/v2`, `charm.land/lipgloss/v2`, `charm.land/bubbletea/v2`, `charm.land/bubbles/v2`, `charmbracelet/colorprofile` and `charmbracelet/x/ansi`. Adding any other dependency needs a reason in the commit message.
 - Wrap errors with the file or item they concern: `fmt.Errorf("read %s: %w", path, err)`. No panics outside `main`.
 - Small interfaces, defined by the package that consumes them. No package level mutable state except the adapter registry.
 - Output that users or tests compare is deterministic: sort maps and lists before printing or writing.
@@ -67,6 +67,7 @@ CI runs `go vet`, `go test` and golangci-lint on GitHub hosted runners (`ubuntu-
 | `internal/secrets` | MCP secret references and resolution |
 | `internal/config`, `internal/engine` | Configuration and the sync engine |
 | `internal/drift`, `internal/doctor` | Drift reports and the doctor command |
+| `internal/tui` | Styled terminal prompts and screens for the interactive first run |
 | `internal/guard` | Edit guards for each tool |
 | `internal/mcpserver` | Local MCP server |
 | `internal/ci`, `internal/schedule`, `internal/notify` | CI check, scheduled checks, notifications |

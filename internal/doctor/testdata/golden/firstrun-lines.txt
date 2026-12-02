@@ -1,0 +1,40 @@
+PromptStor found 3 coding agents: Claude Code, Codex and Gemini CLI.
+Which agent do you use most?
+PromptStor gathers the rules, skills and commands of every agent into one library and gives the whole library back to each of them. When two agents have different versions of the same item, this one's version is used.
+  1) Claude Code (5 items)
+  2) Codex (4 items)
+  3) Gemini CLI (1 item)
+choose [1]: Here is what PromptStor will do:
+
+  Every agent gets everything shared. Where two disagree, Claude Code's version
+    is used.
+
+  Claude Code  gains 1 rule
+  Codex        gains 1 skill; cannot take 1 rule
+  Gemini CLI   gains 3 rules, 1 skill; cannot take 1 rule
+
+  Keep with their agent      1 permission
+  Different between agents   1 item, Claude Code's version replaces the others
+  Left alone                 1 item in files managed elsewhere (symlinks)
+
+  Claude Code: keeps its own Code review and Go Style.
+  Codex: cannot use 1 rule.
+  Gemini CLI: cannot use 1 rule, keeps its own Testing.
+  6 rules moved into the managed section.
+
+  Also: edit guards on, PromptStor MCP server added to every agent.
+  Everything is backed up first. Undo with one command.
+
+  1) Apply
+  2) Change what is shared
+  3) Review the 1 difference
+  4) Cancel
+choose [1]: 
+Done. Claude Code, Codex and Gemini CLI now share 4 rules and 1 skill.
+
+Gemini CLI gets the shared rules from ~/.gemini/promptstor.md, because
+  ~/.gemini/GEMINI.md is a symlink.
+
+Try it: ask Codex about your "Testing" rules
+Undo everything: promptstor restore SNAPSHOT
+Details: promptstor status

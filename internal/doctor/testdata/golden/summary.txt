@@ -1,0 +1,24 @@
+Here is what PromptStor will do:
+
+  Every agent gets everything shared. Where two disagree, Codex's version is
+    used.
+
+  Codex        gains 1 rule, 1 skill, 1 command, 1 deny; cannot take 1 deny
+  Antigravity  gains 3 rules, 2 skills, 1 command, 1 deny; takes 1 deny only
+    partly
+  Claude Code  gains 1 skill
+  Gemini CLI   gains 3 rules, 2 skills, 1 command, 2 denies; takes 1 deny only
+    partly
+  opencode     gains 3 rules, 2 skills, 1 command, 1 deny
+
+  Keep with their agent      1 permission, 3 MCP servers, 1 hook
+  Different between agents   1 item, Codex's version replaces the others
+
+  Antigravity: enforces 2 denies only partly.
+  Codex: cannot enforce 1 deny, keeps its own lint-check.
+  Gemini CLI: enforces 1 deny only partly.
+  opencode: enforces 1 deny only partly.
+  5 rules moved into the managed section.
+
+  Also: edit guards on, PromptStor MCP server added to every agent.
+  Everything is backed up first. Undo with one command.

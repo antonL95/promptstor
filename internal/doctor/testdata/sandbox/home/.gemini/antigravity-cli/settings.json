@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "deny": [
+      "read_file(~/Library/Keychains/**)",
+      "write_file(~/Library/Keychains/**)"
+    ]
+  }
+}

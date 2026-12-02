@@ -1,0 +1,34 @@
+Here is what PromptStor will do
+Every agent gets everything shared. Where two disagree, Claude Code's version
+is used.
+╭─────────────┬─────────────┬─────────┬────────────┬──────────┬─────────────╮
+│             │ Claude Code │ Codex   │ Gemini CLI │ opencode │ Antigravity │
+├─────────────┼─────────────┼─────────┼────────────┼──────────┼─────────────┤
+│ Rules       │ 16 +3       │ 3 +16   │ 0 +19      │ 0 +19    │ 2 +17       │
+│ Skills      │ 14 +2       │ 0 +16   │ 2 +14      │ 0 +16    │ 0 +16       │
+│ Commands    │ 3           │ 0 ✗3    │ 0 +3       │ 0 +3     │ 0 +3        │
+│ Denies      │ 1           │ 0 ✗1    │ 0 +1 part  │ 0 +1     │ 0 +1 part   │
+│ Permissions │ 1 stays     │ ─       │ ─          │ ─        │ ─           │
+│ MCP servers │ 5 stays     │ 3 stays │ ─          │ ─        │ ─           │
+│ Hooks       │ 3 stays     │ ─       │ ─          │ ─        │ ─           │
+╰─────────────┴─────────────┴─────────┴────────────┴──────────┴─────────────╯
+  n has today · +n gains · part only partly · ✗n cannot take · stays not shared
+╭────────────────────────────────────────────────────────────────╮
+│  DIFFERS   2 items · Claude Code's version replaces the others │
+│  SKIPPED   97 items in files managed elsewhere (symlinks)      │
+╰────────────────────────────────────────────────────────────────╯
+! Antigravity: enforces 1 deny only partly.
+! Codex: cannot enforce 1 deny, cannot use 3 commands, keeps its own copy of 4
+  items.
+! Gemini CLI: enforces 1 deny only partly.
+! and 2 more, see promptstor status
+! 2 files replaced, 3 rules moved into the managed section.
+  Also: edit guards on, PromptStor MCP server added to every agent.
+  Everything is backed up first. Undo with one command.
+
+▌ Apply                       
+  Change what is shared
+  Review the 2 differences
+  Cancel
+
+↑↓ move  enter choose  esc cancel

@@ -1,0 +1,13 @@
+1 of 1  release-notes was edited by hand
+        in ~/.agents/skills/release-notes/SKILL.md, Codex
+╭─────────────────────────────╮ ╭─────────────────────────────╮
+│ library                     │ │ your edit                   │
+│ removed from the library    │ │ Collect the merged changes. │
+│                             │ │ Edited by hand.             │
+╰─────────────────────────────╯ ╰─────────────────────────────╯
+
+▌ Decide later (this file is not synced until then)    
+  Keep my edit, PromptStor stops managing it here
+  Remove it anyway
+
+↑↓ move  enter choose  esc cancel

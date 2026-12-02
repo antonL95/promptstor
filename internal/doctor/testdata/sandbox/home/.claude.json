@@ -1,0 +1,10 @@
+{
+  "numStartups": 3,
+  "mcpServers": {
+    "docs": {
+      "type": "http",
+      "url": "https://docs.example.com/mcp",
+      "headersHelper": "/opt/example/bin/docs-headers"
+    }
+  }
+}

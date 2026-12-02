@@ -1,0 +1,11 @@
+
+Ready to sync 5 files · backed up first · undo with one command
+  Claude Code  ~/.claude/CLAUDE.md                 1 rule updated, 1 rule added
+  Claude Code  ~/.claude/settings.json             +1 deny
+  Codex        ~/.codex/AGENTS.md                  1 rule added
+  Gemini CLI   ~/.gemini/promptstor.md             1 rule added
+  Gemini CLI   ~/.gemini/policies/promptstor.toml  +1 deny
+
+
+✓ Synced 5 files. Every agent matches the library again.
+  UNDO  promptstor restore SNAPSHOT

@@ -1,0 +1,116 @@
+package doctor
+
+import (
+	"slices"
+	"strings"
+
+	"github.com/antonL95/promptstor/internal/adapter"
+	"github.com/antonL95/promptstor/internal/library"
+)
+
+type candidate struct {
+	it        library.Item
+	tool      string
+	target    adapter.Target
+	drop      bool
+	stored    bool
+	sources   []string
+	originals map[string]string
+}
+
+func (c *candidate) kept() bool { return !c.drop }
+
+func (d *doctor) pull(scopes []scopeImports, ranked, selected []string) []*candidate {
+	var all []*candidate
+	for _, s := range scopes {
+		var picked []*candidate
+		for _, tool := range ranked {
+			for _, it := range s.byTool[tool].Items {
+				it, ok := pullable(it, tool)
+				if ok && !covered(it, picked) {
+					picked = append(picked, sourcedCandidate(it, tool, s.target))
+				}
+			}
+		}
+		all = append(all, slices.Concat(picked, pullPortable(s, selected), pullPerTool(s, selected))...)
+	}
+	return all
+}
+
+func pullable(it library.Item, tool string) (library.Item, bool) {
+	switch {
+	case perTool(it.Kind), titleOnlyRule(it):
+		return it, false
+	case it.Kind == library.KindPermission:
+		return nativePermission(it, tool)
+	default:
+		return it, true
+	}
+}
+
+func newCandidate(it library.Item, tool string, t adapter.Target) *candidate {
+	it.ID = library.NewID()
+	return &candidate{it: it, tool: tool, target: t}
+}
+
+func sourcedCandidate(it library.Item, tool string, t adapter.Target) *candidate {
+	c := newCandidate(it, tool, t)
+	if it.Kind == library.KindPermission {
+		c.sources = []string{tool}
+	}
+	return c
+}
+
+func covered(it library.Item, picked []*candidate) bool {
+	return coveredBy(it, picked) != nil
+}
+
+func coveredBy(it library.Item, picked []*candidate) *candidate {
+	for _, c := range picked {
+		if c.it.Kind != it.Kind {
+			continue
+		}
+		if normalName(c.it.Name) == normalName(it.Name) {
+			return c
+		}
+		if it.Kind == library.KindRule && ruleText(c.it) == ruleText(it) {
+			return c
+		}
+	}
+	return nil
+}
+
+func titleOnlyRule(it library.Item) bool {
+	if it.Kind != library.KindRule {
+		return false
+	}
+	for line := range strings.Lines(it.Body) {
+		if trimmed := strings.TrimSpace(line); trimmed != "" && !strings.HasPrefix(trimmed, "#") {
+			return false
+		}
+	}
+	return true
+}
+
+func normalName(name string) string {
+	return strings.ToLower(strings.Join(strings.Fields(name), " "))
+}
+
+func ruleText(it library.Item) string {
+	var lines []string
+	for line := range strings.Lines(strings.ReplaceAll(it.Body, "\r\n", "\n")) {
+		if line = strings.TrimSpace(line); line != "" {
+			lines = append(lines, line)
+		}
+	}
+	if len(lines) > 0 {
+		if heading, ok := strings.CutPrefix(lines[0], "## "); ok && normalName(heading) == normalName(it.Name) {
+			lines = lines[1:]
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+func keptCandidates(all []*candidate) []*candidate {
+	return slices.DeleteFunc(slices.Clone(all), func(c *candidate) bool { return !c.kept() })
+}

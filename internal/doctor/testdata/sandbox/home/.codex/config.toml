@@ -1,0 +1,13 @@
+model = "example-model"
+
+[mcp_servers.docs]
+command = "example-docs"
+args = ["--stdio"]
+startup_timeout_sec = 20
+
+[mcp_servers.tracker]
+command = "example-tracker"
+args = ["serve"]
+
+[mcp_servers.tracker.env]
+TRACKER_MODE = "readonly"

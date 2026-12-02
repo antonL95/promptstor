@@ -1,0 +1,20 @@
+
+✓ Your agents now share one setup
+
+├─ ✓ Claude Code  19 rules · 16 skills · 1 deny   PRIMARY 
+├─ ✓ Codex        19 rules · 16 skills · 1 deny
+├─ ✓ Gemini CLI   via ~/.gemini/promptstor.md
+├─ ✓ opencode     via ~/.config/opencode/promptstor.md
+└─ ! Antigravity  15 of 19 rules, 16 skills and 1 deny · relies on Gemini CLI's
+                  memory file, which is behind a symlink and cannot be written
+
+ TRY IT   ask Gemini CLI about your "General" rules
+  UNDO    promptstor restore 20261129T034149Z-2a0c
+ DETAILS  promptstor status
+
+Needs you, run promptstor doctor
+● ~/.codex/config.toml is blocked (shared file conflict: two owners)
+● Claude Code: Reviews in ~/.claude/CLAUDE.md: PromptStor's part of this file
+  is still there
+
+Note: Codex skips changed hooks until you trust them again in /hooks.

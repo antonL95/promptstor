@@ -1,0 +1,220 @@
+package doctor
+
+import (
+	"bytes"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/antonL95/promptstor/internal/adapter"
+	"github.com/antonL95/promptstor/internal/fsx"
+	"github.com/antonL95/promptstor/internal/library"
+	"github.com/antonL95/promptstor/internal/managed"
+	"github.com/antonL95/promptstor/internal/manifest"
+	"github.com/antonL95/promptstor/internal/plan"
+)
+
+const rulesDirName = "rules"
+
+const (
+	keptOwnFile   = "own file"
+	keptImported  = "imported"
+	keptLinked    = "linked"
+	keptIdentical = "identical"
+)
+
+func handWritten(it library.Item) bool {
+	return it.Kind == library.KindRule && it.Source != "" && filepath.Base(filepath.Dir(it.Source)) != rulesDirName
+}
+
+func scopeRoot(t adapter.Target) string {
+	if t.Scope == adapter.ScopeProject {
+		return t.ProjectRoot
+	}
+	return t.Env.Home
+}
+
+func (d *doctor) collectFiles(cands []*candidate) ([]string, error) {
+	var adopted []string
+	for _, c := range keptCandidates(cands) {
+		if !adoptable(c.it.Kind) || c.it.Source == "" {
+			continue
+		}
+		units, _, err := d.exportFor(c, c.tool)
+		if err != nil {
+			return nil, err
+		}
+		if loadsElsewhere(c.it, units) {
+			c.keepsOriginalFor(c.tool, originReason(c.it))
+			continue
+		}
+		if handWritten(c.it) {
+			continue
+		}
+		for _, u := range sameFiles(units, c.it.Source) {
+			if entry, err := fsx.Inspect(u.Path); err == nil && entry.Exists && !slices.Contains(adopted, u.Path) {
+				adopted = append(adopted, u.Path)
+			}
+		}
+	}
+	slices.Sort(adopted)
+	return adopted, nil
+}
+
+func (d *doctor) settleCopies(s *firstRunState, ch *choice) error {
+	c := ch.cand
+	for _, tool := range ch.copyTools(s.selected) {
+		if !d.supports(tool, c.it.Kind) {
+			continue
+		}
+		units, _, err := d.exportFor(c, tool)
+		if err != nil {
+			return err
+		}
+		linked, err := linkedCopies(units)
+		if err != nil {
+			return err
+		}
+		if linked {
+			c.keepsOriginalFor(tool, keptLinked)
+			continue
+		}
+		held, holds := ch.versions[tool]
+		if !holds || held.Source == "" || held.Source == c.it.Source {
+			continue
+		}
+		if loadsElsewhere(held, units) {
+			c.keepsOriginalFor(tool, copyReason(held, c.it))
+			continue
+		}
+		foreign, err := foreignFiles(sameFiles(units, held.Source))
+		if err != nil {
+			return err
+		}
+		switch {
+		case len(foreign) == 0:
+		case !onlyItemAt(s, tool, held):
+			c.keepsOriginalFor(tool, copyReason(held, c.it))
+		default:
+			ch.replaces = append(ch.replaces, foreign...)
+		}
+	}
+	return nil
+}
+
+func linkedCopies(units []plan.Unit) (bool, error) {
+	for _, u := range units {
+		if u.Kind != manifest.UnitFile {
+			continue
+		}
+		_, linked, err := fsx.LinkedAncestor(u.Root, u.Path)
+		if err != nil {
+			return false, fmt.Errorf("check %s: %w", u.Path, err)
+		}
+		if !linked {
+			continue
+		}
+		if _, err := os.Lstat(u.Path); err == nil {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func foreignFiles(units []plan.Unit) ([]plan.SnapshotEntry, error) {
+	var foreign []plan.SnapshotEntry
+	for _, u := range units {
+		entry, err := fsx.Inspect(u.Path)
+		if err != nil {
+			return nil, fmt.Errorf("check %s: %w", u.Path, err)
+		}
+		if !entry.Exists || !entry.Mode.IsRegular() {
+			continue
+		}
+		current, err := os.ReadFile(u.Path)
+		if err != nil {
+			return nil, fmt.Errorf("read %s: %w", u.Path, err)
+		}
+		if !bytes.Equal(current, u.Content) && !bytes.Contains(current, []byte(managed.Notice)) {
+			foreign = append(foreign, plan.SnapshotEntry{Tool: u.Tool, Path: u.Path, Root: u.Root})
+		}
+	}
+	return foreign, nil
+}
+
+func onlyItemAt(s *firstRunState, tool string, held library.Item) bool {
+	for _, scope := range s.scopes {
+		if slices.ContainsFunc(scope.byTool[tool].Items, func(it library.Item) bool { return it.Source == held.Source && !sameItem(it, held) }) {
+			return false
+		}
+	}
+	return true
+}
+
+func adoptable(kind library.Kind) bool {
+	switch kind {
+	case library.KindPermission, library.KindHook, library.KindMCP:
+		return false
+	}
+	return true
+}
+
+func loadsElsewhere(held library.Item, units []plan.Unit) bool {
+	if handWritten(held) {
+		return !slices.ContainsFunc(units, func(u plan.Unit) bool { return u.Path == held.Source })
+	}
+	return len(sameFiles(units, held.Source)) == 0 && len(units) > 0
+}
+
+func sameFiles(units []plan.Unit, source string) []plan.Unit {
+	var same []plan.Unit
+	for _, u := range units {
+		if u.Kind == manifest.UnitFile && (u.Path == source || strings.HasPrefix(u.Path, source+string(filepath.Separator))) {
+			same = append(same, u)
+		}
+	}
+	return same
+}
+
+func (d *doctor) exportFor(c *candidate, tool string) ([]plan.Unit, []adapter.Unsupported, error) {
+	ad, ok := d.adapter(tool)
+	if !ok {
+		return nil, nil, fmt.Errorf("unknown tool %q", tool)
+	}
+	t := c.target
+	t.Selected = []string{tool}
+	units, unsupported, err := ad.Export(t, []library.Item{c.it})
+	if err != nil {
+		return nil, nil, fmt.Errorf("export %s %q for %s: %w", c.it.Kind, c.it.Name, tool, err)
+	}
+	return units, unsupported, nil
+}
+
+func originReason(held library.Item) string {
+	if handWritten(held) {
+		return keptImported
+	}
+	return keptOwnFile
+}
+
+func copyReason(held, chosen library.Item) string {
+	if sameContent(held, chosen) {
+		return keptIdentical
+	}
+	return originReason(held)
+}
+
+func (c *candidate) keepsOriginalFor(tool, reason string) {
+	if c.originals == nil {
+		c.originals = map[string]string{}
+	}
+	if c.originals[tool] == "" {
+		c.originals[tool] = reason
+	}
+	if !slices.Contains(c.it.Targets.Exclude, tool) {
+		c.it.Targets.Exclude = append(c.it.Targets.Exclude, tool)
+		slices.Sort(c.it.Targets.Exclude)
+	}
+}

@@ -1,0 +1,28 @@
+Everything is in sync.
+
+unsupported (2)
+  codex  Go Style  Codex has no scoped rules
+  gemini-cli  Go Style  Gemini CLI has no scoped rules
+
+foreign (1)
+  claude-code  laravel-boost  <laravel-boost-guidelines> block; Boost regenerates it
+=====
+pending (4)
+  claude-code  HOME/.claude/settings.json  /permissions/deny@=Edit(~/.ssh/**): not written yet (secrets)
+  claude-code  HOME/.claude/settings.json  /permissions/deny@=Read(~/.ssh/**): not written yet (secrets)
+  codex  HOME/.codex/AGENTS.md  library changed (Code review, Commits, Style, Testing, plain-language)
+  gemini-cli  HOME/.gemini/promptstor.md  library changed (Code review, Commits, Style, plain-language)
+
+edited-by-hand (1)
+  claude-code  HOME/.claude/CLAUDE.md  changed outside promptstor (Commits, Style, Testing, plain-language)
+
+unsupported (2)
+  codex  Go Style  Codex has no scoped rules
+  gemini-cli  Go Style  Gemini CLI has no scoped rules
+
+ack-required (2)
+  codex  secrets  Codex path denies need default_permissions, which PromptStor cannot set
+  gemini-cli  secrets  Gemini CLI path denies match only the file_path text of read_file, write_file and replace; shell, search and bulk read tools are not covered
+
+foreign (1)
+  claude-code  laravel-boost  <laravel-boost-guidelines> block; Boost regenerates it
