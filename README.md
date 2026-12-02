@@ -1,24 +1,32 @@
 # PromptStor
 
+> **This project has stopped. The repository is archived and read only.** The code stays here under the MIT licence for anyone who wants to learn from it or reuse it. There is no release and no support, and the safety of backup and restore was not proven on real machines. The rest of this README describes the code as it was when work stopped.
+
+## Why we stopped
+
+PromptStor set out to keep the setup of several coding agents the same. We stopped in December 2026, before the first release, for these reasons:
+
+- **We would not use it enough ourselves.** Syncing is also a time to clean up and decide what is worth keeping. Asking an agent to do that takes about the same effort and allows more judgment.
+- **The common part is being solved elsewhere.** Most agents now read `AGENTS.md`, shared skill folders are spreading, and several agents can import a setup from others. A link between files is often enough for the rest.
+- **Other tools already exist.** rulesync and Ruler, among others, cover much of the same ground.
+- **What is left is hard to share.** Hooks, permissions and subagents differ between agents, and the formats keep changing. Copying them back and forth can lose details. We found few requests for it.
+- **A version for teams was not convincing.** Teams share project files through git. We also looked at checking skills and MCP servers for safety. Scanners are unreliable, the market is crowded, and we found no proof that small teams would pay.
+
+We did not measure how many people simply ask an agent to do the copying, so part of this is judgment.
+
+## What it does
+
 PromptStor is an open source command line tool that keeps the instructions of your coding agents in one library. It works with Claude Code, Codex, Gemini CLI, Antigravity, opencode and Cursor. It covers rules, skills, commands, subagents, permissions, hooks and MCP servers.
 
 It imports what each installed tool already has, writes the library back in each tool's own format, backs up files before it changes them, and reports drift when a file no longer matches. It owns only the parts it wrote. Everything else in your configuration files stays as it is.
 
 ## Install
 
-Download the archive for your system and `checksums.txt` from [GitHub releases](https://github.com/antonL95/promptstor/releases). There are builds for macOS and Linux (amd64 and arm64) and for Windows (amd64, as a zip). There is no Homebrew package in release 1.
+No release was published, so there is nothing to download. With Go 1.27, build it from the source:
 
 ```sh
-version=1.0.0
-archive="promptstor_${version}_darwin_arm64.tar.gz"
-base="https://github.com/antonL95/promptstor/releases/download/v${version}"
-curl -fLO "$base/$archive"
-curl -fLO "$base/checksums.txt"
-shasum -a 256 --ignore-missing -c checksums.txt
-tar -xzf "$archive" promptstor
+go build -o promptstor ./cmd/promptstor
 ```
-
-On Linux, use `sha256sum` in place of `shasum -a 256`. Continue only if the check prints `OK`.
 
 Move `promptstor` to a permanent folder on your `PATH` before the first run. Edit guards, the MCP server entry and scheduled checks record where the binary is.
 
